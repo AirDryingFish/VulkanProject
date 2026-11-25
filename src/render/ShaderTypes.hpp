@@ -106,7 +106,7 @@ struct alignas(16) DeferredFrameUniforms
     alignas(16) glm::mat4 inverseProjection{1.0f};
     // width, height, tileCountX, tileCountY
     alignas(16) glm::uvec4 extentAndTiles{0u};
-    // tileSize, maxLightPerTile, cullingMode, debugMode
+    // tileSize, maxLightPerTile, cullingMode, guard band（半像素为单位）
     alignas(16) glm::uvec4 tileParams{16u, 128u, 0u, 0u};
 };
 

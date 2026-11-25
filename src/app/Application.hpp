@@ -72,7 +72,7 @@ private:
 
     // 逐帧资源发布：只在 beginFrame 已等待对应帧槽后写入和 flush。
     void createUniformBuffer();
-    ShadowFrameSummary updateUniformBuffer(std::uint32_t frameSlot, float deltaTime, std::uint32_t shadowPreviewLayer,
+    ShadowFrameSummary updateUniformBuffer(std::uint32_t frameSlot, glm::vec2 jitterUv, std::uint32_t shadowPreviewLayer,
                                            float shadowBlendFraction, DeferredFrameUniforms& deferredUniforms,
                                            RenderCameraData& cameraData);
 

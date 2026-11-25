@@ -15,7 +15,10 @@ enum class ScenePreset
     Box,
     Sponza,
     MetalRoughSpheresNoTextures,
-    ManyLights
+    ManyLights,
+    SponzaLocalLights,
+    AntiqueCamera,
+    Corset
 };
 
 struct ScenePresetInfo
@@ -30,7 +33,7 @@ struct ScenePresetInfo
     float presentationScale = 1.0f;
 };
 
-inline constexpr std::array<ScenePresetInfo, 9> scenePresets{{
+inline constexpr std::array<ScenePresetInfo, 12> scenePresets{{
     {ScenePreset::MaterialLab, "material-lab", "Material Lab",
      "Two rows of spheres: dielectric / metal, increasing roughness, plus a floor.", "", ""},
     {ScenePreset::ShadowPlayground, "shadow-playground", "Shadow Playground",
@@ -46,8 +49,18 @@ inline constexpr std::array<ScenePresetInfo, 9> scenePresets{{
      "models/gltf/DamagedHelmet/DamagedHelmet.glb", ""},
     {ScenePreset::Box, "box", "glTF Box", "Small import and camera-framing sanity check.", "models/gltf/Box/Box.glb",
      ""},
-    {ScenePreset::Sponza, "sponza", "Sponza", "Reference architecture asset retained unchanged for future integration.",
+    {ScenePreset::Sponza, "sponza", "Sponza",
+     "Atrium view for masked banners, architectural edges and directional shadows.",
      "models/gltf/Sponza/Sponza.gltf", ""},
+    {ScenePreset::SponzaLocalLights, "sponza-local-lights", "Sponza · Local Lights",
+     "The same atrium with 36 fixed point lights. Compare all-light and tiled deferred shading.",
+     "models/gltf/Sponza/Sponza.gltf", ""},
+    {ScenePreset::AntiqueCamera, "antique-camera", "glTF Antique Camera",
+     "Close-up PBR reference for textured surfaces, thin hardware and specular detail.",
+     "models/gltf/AntiqueCamera/AntiqueCamera.glb", "", 0.1f},
+    {ScenePreset::Corset, "corset", "glTF Corset",
+     "Fabric, seams and lacing for normal mapping and fine edge detail.",
+     "models/gltf/Corset/Corset.glb", "", 20.0f},
     {ScenePreset::MetalRoughSpheresNoTextures, "metal-rough-spheres-no-textures",
      "glTF Metal Rough Spheres, no textures", "Official untextured metallic/roughness material grid.",
      "models/gltf/MetalRoughSpheresNoTextures/MetalRoughSpheresNoTextures.gltf", "", 1000.0f},

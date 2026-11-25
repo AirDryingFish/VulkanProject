@@ -78,6 +78,7 @@ void Renderer::initialize(VulkanContext& context, Swapchain& swapchain)
         createDeferredResources();
         createTemporalGeometryResources();
         createTemporalMotionResources();
+        createTemporalResolveResources();
 
         std::cout << "Present path: " << (useDynamicRenderingForPresent() ? "Dynamic Rendering" : "RenderPass") << "\n";
         std::cout << "Scene path: " << (useDynamicRenderingForScene() ? "Dynamic Rendering" : "RenderPass")
@@ -108,6 +109,7 @@ void Renderer::shutdown() noexcept
 
         if (device != VK_NULL_HANDLE)
         {
+            destroyTemporalResolveResources();
             destroyTemporalMotionResources();
             destroyTemporalGeometryResources();
             destroyDeferredResources();
@@ -245,6 +247,8 @@ void Renderer::immediateSubmit(std::function<void(VkCommandBuffer)>&& function)
 void Renderer::invalidateTransformHistory() noexcept
 {
     transformHistory_.invalidate();
+    temporalHistoryValid_ = false;
+    temporalJitterIndex_ = 0;
 }
 
 std::vector<GpuBuffer> Renderer::uploadBuffers(const std::vector<BufferUploadRequest>& requests)

@@ -259,8 +259,9 @@ void Renderer::prepareDeferredFrame(const FrameToken& token, const RenderFrameDa
 
     DeferredFrameUniforms uniforms = data.deferredUniforms;
 
+    const std::uint32_t guradHalfPixels = data.camera.jitterUv != glm::vec2(0.0f) ? 1u : 0u;
     uniforms.tileParams =
-        glm::uvec4{deferred::tileSize, deferred::maxLightsPerTile, static_cast<std::uint32_t>(mode), 0u};
+        glm::uvec4{deferred::tileSize, deferred::maxLightsPerTile, static_cast<std::uint32_t>(mode), guradHalfPixels};
 
     std::memcpy(target.mapped, &uniforms, sizeof(uniforms));
     VK_CHECK(target.uniforms.flush(0, sizeof(uniforms)));

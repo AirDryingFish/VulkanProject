@@ -167,6 +167,19 @@ void editor_panels::drawDisplay(EditorView& view)
                                "White: invalid tile data.");
         }
 
+        const bool canJitter = deferredSelected && !previewActive && view.display.debugView == DebugView::Lit &&
+                               !view.shadows.showDepth && view.renderer.temporalResolveAvailable();
+
+        ImGui::BeginDisabled(!canJitter);
+
+        if (ImGui::Checkbox("Temporal jitter", &view.display.temporalJitterEnabled))
+        {
+            view.diagnostics.baseline.cancel("Capture cancelled: temporal jitter changed.");
+            view.diagnostics.startRequested = false;
+        }
+
+        ImGui::EndDisabled();
+
         const bool showDepthRange = (!previewActive && view.display.debugView == DebugView::LinearDepth) ||
                                     (previewActive && view.display.gBufferView == GBufferView::LinearDepth);
 

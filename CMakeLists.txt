@@ -254,6 +254,8 @@ add_executable(vulkan
     src/render/temporal/TemporalTypes.hpp
     src/render/temporal/TemporalGeometry.cpp
     src/render/temporal/TemporalMotion.cpp
+    src/render/temporal/TemporalHistory.cpp
+    src/render/temporal/TemporalResolve.cpp
 )
 
 target_include_directories(vulkan PRIVATE

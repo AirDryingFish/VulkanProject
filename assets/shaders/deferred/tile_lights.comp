@@ -70,6 +70,10 @@ void buildTilePlanes(uvec2 tile)
     vec2 ndcMin = vec2(pixelMin) / vec2(extent) * 2.0 - 1.0;
     vec2 ndcMax = vec2(pixelMax) / vec2(extent) * 2.0 - 1.0;
 
+    vec2 guardNdc = float(deferredFrame.tileParams.w) / vec2(extent);
+    ndcMin -= guardNdc;
+    ndcMax += guardNdc;
+
     // GLSL 矩阵通过 matrix[col][row] 访问
     // 需要取投影矩阵的行
     vec4 rowX = vec4(

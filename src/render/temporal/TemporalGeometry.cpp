@@ -32,6 +32,22 @@ namespace
         mapped = pointer;
         return buffer;
     }
+
+    // 把 index 写成 base 进制，再从低位开始把每一位依次放到小数点后面
+    // index    1       2       3       4       5      6        7
+    // halton  0.5     0.25    0.75    0.125   0.625  0.375   0.875
+    float halton(std::uint32_t index, std::uint32_t base) noexcept
+    {
+        const float inverseBase = 1.0f / static_cast<float>(base);
+        float place = inverseBase;
+        float value = 0.0f;
+        for (; index != 0; index /= base)
+        {
+            value += static_cast<float>(index % base) * place;
+            place *= inverseBase;
+        }
+        return value;
+    }
 }
 
 // set 0: 原有帧 ubo、点光源 SSBO
@@ -154,6 +170,19 @@ void Renderer::writeTemporalGeometryDescriptors(TemporalGeometryFrame& frame)
     vkUpdateDescriptorSets(context_->device(), static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
 }
 
+glm::vec2 Renderer::temporalJitterForFrame(const DisplaySettings& display, const ShadowSettings& shadows, std::size_t objectCount) const noexcept
+{
+    if (!display.temporalJitterEnabled || !canResolveTemporal(display.renderPath, display.debugView, display.gBufferView, shadows.showDepth) || objectCount > temporalObjectLimit_)
+    {
+        return glm::vec2(0.0f);
+    }
+
+    const auto extent = swapchain_->extent();
+    const std::uint32_t index = temporalJitterIndex_ + 1;
+    const glm::vec2 jitterPixels = glm::vec2(halton(index, 2), halton(index, 3)) - 0.5f;
+    return jitterPixels / glm::vec2(extent.width, extent.height);
+}
+
 // 把 “当前相机状态 + 上一提交帧的变换历史”，整理并上传到当前飞行帧槽位的 gpu buffer，供 geometry shader 使用 （每帧往这些资源里填数据）
 void Renderer::prepareTemporalGeometryFrame(const FrameToken& token, const RenderFrameData& data)
 {
@@ -215,7 +244,12 @@ void Renderer::prepareTemporalGeometryFrame(const FrameToken& token, const Rende
     }
 
     const auto extent = swapchain_->extent();
-    uniforms.frameInfo = {extent.width, extent.height, 0u, 0u};
+    // 当前帧有没有 jitter
+    const bool jittered = data.camera.jitterUv != glm::vec2(0.0f);
+    // 上一帧有没有 jitter
+    const bool previousJittered = glm::vec2(uniforms.jitterUv.z, uniforms.jitterUv.w) != glm::vec2(0.0f);
+    const bool historyValid = temporalHistoryValid_ && (jittered == previousJittered);
+    uniforms.frameInfo = {extent.width, extent.height, historyValid ? 1u : 0u, jittered ? temporalJitterIndex_ : 0u};
 
     std::vector<TemporalObjectData> objects(count);
     for (std::size_t i = 0; i < count; ++i)

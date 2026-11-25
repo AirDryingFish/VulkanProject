@@ -70,6 +70,8 @@ struct DisplaySettings
     bool buildGBuffer = false;
     GBufferView gBufferView = GBufferView::Off;
 
+    bool temporalJitterEnabled = true;
+
     glm::vec4 clearColor{0.0f, 0.0f, 0.0f, 1.0f};
     DebugView debugView = DebugView::Lit;
     float debugDepthFar = 50.0f;

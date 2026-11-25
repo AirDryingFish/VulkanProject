@@ -223,6 +223,10 @@ void Renderer::recordFrame(const FrameToken& token, const RenderFrameData& data)
         }
     }
     frame.pendingTransforms = std::move(snapshot);
+    // 固定本次计划；成功提交后才发布新的 read。
+    frame.recordedTemporalOutput = false;
+    frame.temporalHistoryRead = temporalHistoryReadIndex_;
+    frame.temporalHistoryWrite = 1u - temporalHistoryReadIndex_;
     prepareTemporalGeometryFrame(token, data);
 
     VkCommandBufferBeginInfo beginInfo{};
@@ -348,6 +352,7 @@ void Renderer::recordFrame(const FrameToken& token, const RenderFrameData& data)
     }
 
     VkClearValue presentClear{};
+    recordTemporalResolve(token, data);
     presentClear.color = {{0.0f, 0.0f, 0.0f, 1.0f}};
 
     beginGpuPass(GpuPass::PostAndUi);
@@ -482,7 +487,21 @@ FrameStatus Renderer::endFrame(const FrameToken& token)
 
     // submit 成功才生成 ID/发布 pending；即使随后 Present 要求重建，这份 GPU 工作仍真实存在。
     const std::uint64_t submissionId = ++gpuSubmissionCounter_;
+
     transformHistory_.commit(submissionId, std::move(frame.pendingTransforms));
+    if (frame.recordedTemporalOutput)
+    {
+        temporalHistoryReadIndex_ = frame.temporalHistoryWrite;
+        temporalHistoryValid_ = true;
+    }
+    else
+    {
+        // 变换历史已推进，旧颜色不能再与下一帧的 motion 配对。
+        temporalHistoryValid_ = false;
+    }
+
+    const bool submittedJitter = frame.recordedTemporalOutput && transformHistory_.previous().jitterUv != glm::vec2(0.0f);
+    temporalJitterIndex_ = submittedJitter ? (temporalJitterIndex_ + 1u) % temporalJitterSampleCount_ : 0u;
 
     currentCpuTiming_.submissionId = submissionId;
     currentCpuTiming_.config = frame.recordedTimingConfig;

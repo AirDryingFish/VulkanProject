@@ -4,6 +4,7 @@
 #include "render/ShaderTypes.hpp"
 #include "render/shadow/ShadowFrameSummary.hpp"
 #include "vulkan/VulkanHeaders.hpp"
+#include "render/RenderTypes.hpp"
 
 #include <array>
 #include <cstdint>
@@ -24,10 +25,11 @@ struct FrameSceneUniforms
     DeferredFrameUniforms deferred{};
     ShadowFrameSummary shadow{};
     PackedPointLights pointLights{};
+    RenderCameraData camera{};
 };
 
 // 在动画更新后生成相机、光照和阴影数据；shadows 显式接收与原逻辑相同的参数归一化。
 // extent 为本帧实际目标尺寸，调用方保证有效；此函数不提交或等待 GPU。
 FrameSceneUniforms makeSceneUniforms(const Scene& scene, const Camera& camera, const DisplaySettings& display,
                                      ShadowSettings& shadows, VkExtent2D extent, std::uint32_t shadowPreviewLayer,
-                                     float shadowBlendFraction);
+                                     float shadowBlendFraction, glm::vec2 jitterUv);

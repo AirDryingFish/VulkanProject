@@ -75,7 +75,8 @@ private:
 
     struct TemporalHistoryTarget
     {
-        
+        std::array<GpuImage, 5> images{};
+        VkDescriptorSet postSet = VK_NULL_HANDLE;
     };
 
     // 帧槽按 CPU 提交顺序循环复用；其索引与 acquire 返回的交换链图像索引独立。
@@ -107,6 +108,10 @@ private:
         std::vector<GpuBuffer> retiredBuffers;
 
         FrameTransformSnapshot pendingTransforms{};
+
+        bool recordedTemporalOutput = false;
+        std::uint32_t temporalHistoryRead = 0;
+        std::uint32_t temporalHistoryWrite = 0;
     };
 
     // 一个飞行帧自己的上传资源
@@ -262,6 +267,26 @@ private:
     VkPipeline temporalMotionDoubleSidedPipeline_ = VK_NULL_HANDLE;
     bool temporalMotionAvailable_ = false;
 
+    static constexpr std::array<VkFormat, 5> temporalHistoryFormats_{
+        VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32B32A32_UINT,
+        VK_FORMAT_R16_UINT};
+
+    std::array<TemporalHistoryTarget, 2> temporalHistoryTargets_{};
+    std::array<std::array<VkDescriptorSet, 2>, MAX_FRAMES_IN_FLIGHT> temporalResolveSets_{};
+
+    VkDescriptorSetLayout temporalResolveSetLayout_ = VK_NULL_HANDLE;
+    VkDescriptorPool temporalResolvePool_ = VK_NULL_HANDLE;
+    VkPipelineLayout temporalResolvePipelineLayout_ = VK_NULL_HANDLE;
+    VkPipeline temporalResolvePipeline_ = VK_NULL_HANDLE;
+
+    std::uint32_t temporalHistoryReadIndex_ = 0;
+    bool temporalHistoryValid_ = false;
+    // renderer 的 resolve 资源是否可用
+    bool temporalResolveAvailable_ = false;
+
+    static constexpr std::uint32_t temporalJitterSampleCount_ = 8;
+    std::uint32_t temporalJitterIndex_ = 0;
+
     UploadContext uploadContext_{};
 
     uint32_t currentFrame_ = 0;
@@ -395,6 +420,18 @@ private:
     void createTemporalMotionResources();
     void destroyTemporalMotionResources() noexcept;
 
+    // 初始化或已等待 GPU 的重建边界调用。
+    bool createTemporalHistoryTargets();
+    void createTemporalResolveResources();
+
+    // Lighting 后、Present 前调用，只保存正常 Deferred 画面。
+    void recordTemporalResolve(const FrameToken& token, const RenderFrameData& data);
+
+    // 几何资源状态和当前显示模式，这帧是否允许走 resolve
+    bool canResolveTemporal(RenderPath path, DebugView debugView, GBufferView gBufferView, bool showShadowDepth) const noexcept;
+
+    void destroyTemporalResolveResources() noexcept;
+
 public:
     // 生命周期
     Renderer() noexcept = default;
@@ -419,6 +456,10 @@ public:
     void waitForAllFrames();
 
     void invalidateTransformHistory() noexcept;
+
+    bool temporalResolveAvailable() const noexcept;
+    // 计算这一帧的投影应该偏移多少
+    glm::vec2 temporalJitterForFrame(const DisplaySettings& display, const ShadowSettings& shadows, std::size_t objectCount) const noexcept;
 
     // 资源上传与退役
     // 同步上传辅助：成功返回时 GPU 已完成回调录制的命令，临时 staging 才可释放。

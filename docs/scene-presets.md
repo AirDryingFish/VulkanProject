@@ -39,7 +39,10 @@ cmake --build --preset linux-debug --parallel
 | `metal-rough-spheres` | Khronos 纹理版 MetalRoughSpheres | 官方材质参考、多 primitive、材质共享与取景 |
 | `damaged-helmet` | 现有 DamagedHelmet GLB | 多纹理槽的实际资产 |
 | `box` | 现有官方 Box GLB | 最小导入、取景和切换回归 |
-| `sponza` | 建筑资产预设，当前注册表未禁用 | Mask / 双面支持已接入；复杂场景的专项视觉与性能验收仍需实际记录 |
+| `sponza` | Sponza 中庭内固定机位，方向光 | Alpha Mask 布幔、建筑边缘、CSM 和 TAA |
+| `sponza-local-lights` | 同一中庭、同一机位，36 盏固定点光源 | 在 Deferred 路径对照 None 与 Tiled 的局部照明 |
+| `antique-camera` | Khronos Antique Camera GLB | 近景材质纹理、细小金属部件、高光与 TAA |
+| `corset` | Khronos Corset GLB | 布料纹理、法线贴图、缝线和系带细节 |
 | `metal-rough-spheres-no-textures` | 官方无纹理版，当前注册表未禁用 | 双面材质参考；展示缩放为 1000，相机按缩放后边界取景 |
 
 当前导入器支持 Opaque、Alpha Mask 与双面材质，仍拒绝 Alpha Blend；预设未禁用不等于已经
@@ -83,7 +86,7 @@ python3 scripts/fetch-scene-assets.py --verify-only
 python3 scripts/fetch-scene-assets.py
 ```
 
-新增图片和两个大型 bin 按 `.gitattributes` 使用 LFS，小型 accessor fixtures
+场景图片和指定的大型 bin / GLB 按 `.gitattributes` 使用 LFS，小型 accessor fixtures
 继续使用普通 Git。下载脚本不 stage、commit 或 push。
 
 Sponza 的上游许可证是 CRYENGINE Limited License；Helmet 的上游记录包含

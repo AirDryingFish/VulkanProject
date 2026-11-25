@@ -549,6 +549,54 @@
       "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/9429648735279342b4c32b8745f7904196607379/Models/MetalRoughSpheres/metadata.json",
       "bytes": 691,
       "git_blob_sha1": "dd35bee2faf44d824975871d8268cb24ab164294"
+    },
+    {
+      "path": "AntiqueCamera/LICENSE.md",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/9429648735279342b4c32b8745f7904196607379/Models/AntiqueCamera/LICENSE.md",
+      "bytes": 854,
+      "git_blob_sha1": "c8302dc0bd47afeef3d8bd1727c363cb9f699628"
+    },
+    {
+      "path": "AntiqueCamera/UPSTREAM.md",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/9429648735279342b4c32b8745f7904196607379/Models/AntiqueCamera/README.md",
+      "bytes": 1195,
+      "git_blob_sha1": "3b2b77f538a491e9482630aa9bc7d82b86226566"
+    },
+    {
+      "path": "AntiqueCamera/metadata.json",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/9429648735279342b4c32b8745f7904196607379/Models/AntiqueCamera/metadata.json",
+      "bytes": 982,
+      "git_blob_sha1": "eef73b82b26f3294a295efbc67207f7f507c23f5"
+    },
+    {
+      "path": "AntiqueCamera/AntiqueCamera.glb",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/9429648735279342b4c32b8745f7904196607379/Models/AntiqueCamera/glTF-Binary/AntiqueCamera.glb",
+      "bytes": 17540348,
+      "git_blob_sha1": "519534de08067d5371b5b5063b8e3700e24112b3"
+    },
+    {
+      "path": "Corset/LICENSE.md",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/9429648735279342b4c32b8745f7904196607379/Models/Corset/LICENSE.md",
+      "bytes": 770,
+      "git_blob_sha1": "32658956e25caa79cbfdbe853314b4162e8f166c"
+    },
+    {
+      "path": "Corset/UPSTREAM.md",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/9429648735279342b4c32b8745f7904196607379/Models/Corset/README.md",
+      "bytes": 955,
+      "git_blob_sha1": "9bfc6f868dd5be0017cd34aaf12365e13cb8c134"
+    },
+    {
+      "path": "Corset/metadata.json",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/9429648735279342b4c32b8745f7904196607379/Models/Corset/metadata.json",
+      "bytes": 635,
+      "git_blob_sha1": "4c3937d43bec50886998ba8fae460c89debe3e81"
+    },
+    {
+      "path": "Corset/Corset.glb",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/9429648735279342b4c32b8745f7904196607379/Models/Corset/glTF-Binary/Corset.glb",
+      "bytes": 13491364,
+      "git_blob_sha1": "d162de8a41dcaafeb72306a4e593e54f7b6a22e7"
     }
   ]
 }

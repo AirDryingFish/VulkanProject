@@ -325,15 +325,19 @@ void Application::drawFrame()
 
     const float shadowBlendFraction = shadows.mode == ShadowMode::Cascaded ? shadows.blendFraction : 0.0f;
 
+
+    scene.updateAnimations(deltaTime);
+    // 将场景对象整理成渲染所需的只读视图，renderer 无需依赖编辑器或资产导入细节。
+    std::vector<RenderObjectView> renderObjects = buildRenderObjects(scene);
+    const glm::vec2 jitterUv = renderer.temporalJitterForFrame(display, shadows, renderObjects.size());
+
     DeferredFrameUniforms deferredUniforms{};
     RenderCameraData cameraData{};
-    const ShadowFrameSummary shadowFrame = updateUniformBuffer(frame.frameIndex, deltaTime, shadowPreviewLayer,
+    const ShadowFrameSummary shadowFrame = updateUniformBuffer(frame.frameIndex, jitterUv, shadowPreviewLayer,
                                                                shadowBlendFraction, deferredUniforms, cameraData);
     processModelPicking();
     ImGui::Render();
 
-    // 将场景对象整理成渲染所需的只读视图，renderer 无需依赖编辑器或资产导入细节。
-    std::vector<RenderObjectView> renderObjects = buildRenderObjects(scene);
 
     // objects/ImGui 数据只在 recordFrame() 同步读取；底层 GPU 资源则必须活到提交完成。
     RenderFrameData renderData = buildSceneRenderData(scene, camera, display, shadows);

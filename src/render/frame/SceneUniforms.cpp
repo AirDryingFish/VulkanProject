@@ -56,14 +56,23 @@ void packPointLights(const std::vector<PointLight>& lights, PackedPointLights& r
 
 FrameSceneUniforms makeSceneUniforms(const Scene& scene, const Camera& camera, const DisplaySettings& display,
                                      ShadowSettings& shadows, VkExtent2D extent, std::uint32_t shadowPreviewLayer,
-                                     float shadowBlendFraction)
+                                     float shadowBlendFraction, glm::vec2 jitterUv)
 {
     FrameSceneUniforms result{};
     UniformBufferObject& ubo = result.frame;
     DeferredFrameUniforms& deferredUniforms = result.deferred;
     ubo.view = camera.view();
     const float aspectRatio = extent.width / static_cast<float>(extent.height);
-    ubo.proj = camera.projection(aspectRatio);
+    // ubo.proj = camera.projection(aspectRatio);
+    // result.camera 保存无抖动的变换，供后续计算 motion vector
+    // ubo.proj 保存带抖动的投影，用来实际绘制画面
+    const glm::mat4 projection = camera.projection(aspectRatio);
+    result.camera = {ubo.view, projection * ubo.view, jitterUv};
+
+    glm::mat4 jitterTransform{1.0f};
+    jitterTransform[3][0] = 2.0f * jitterUv.x;
+    jitterTransform[3][1] = 2.0f * jitterUv.y;
+    ubo.proj = jitterTransform * projection;
 
     const deferred::TileGrid grid = deferred::makeTileGrid(extent.width, extent.height);
 
@@ -182,6 +191,11 @@ FrameSceneUniforms makeSceneUniforms(const Scene& scene, const Camera& camera, c
         input.depthMargin = shadows.depthMargin;
         input.lightNear = shadows.lightNear;
         input.receiverBiasWorld = shadows.receiverBiasWorld;
+
+        if (jitterUv != glm::vec2(0.0f))
+        {
+            input.receiverNdcPadding = 1.0f / glm::vec2(extent.width, extent.height);
+        }
 
         const ShadowCascadeFrame cascadeFrame = calculateShadowCascadeFrame(input);
 

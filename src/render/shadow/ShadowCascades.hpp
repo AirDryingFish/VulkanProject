@@ -91,6 +91,8 @@ struct ShadowCascadeInput
 
     // 不同级联的光源深度跨度可能不同，对于普通线性正交深度，可转换为归一化深度偏移
     float receiverBiasWorld = 0.01f;
+
+    glm::vec2 receiverNdcPadding{0.0f};
 };
 
 // 输出数据，保存某一级 csm 的计算结果

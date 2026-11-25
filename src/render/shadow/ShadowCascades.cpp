@@ -372,9 +372,16 @@ ShadowCascadeFrame calculateShadowCascadeFrame(const ShadowCascadeInput& input)
         }
 
         // inverseView 用单位阵，是因为后续在 view space 中计算包围球中心和半径
-        const auto cornersView = calculateFrustumSliceCorners(glm::mat4(1.0f), input.fovDegrees, input.aspectRatio,
+        auto cornersView = calculateFrustumSliceCorners(glm::mat4(1.0f), input.fovDegrees, input.aspectRatio,
                                                               cascade.fitNearDistance, cascade.farDistance);
+        for (auto& corner : cornersView)
+        {
+            corner.x *= 1.0f + input.receiverNdcPadding.x;
+            corner.y *= 1.0f + input.receiverNdcPadding.y;
+        }
+
         cascade.xy = fitShadowCascadeXY(cornersView, input.inverseView, input.lightDirection, input.resolution);
+
         // 给当前级 csm 计算完整的 light camera 矩阵和 深度范围
         cascade.matrices = calculateShadowCascadeMatrices(cascade.xy, input.sceneMinimum, input.sceneMaximum,
                                                           input.depthMargin, input.lightNear);

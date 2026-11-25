@@ -13,7 +13,7 @@ layout(std140, set = 1, binding = 5) uniform DeferredFrameUniforms
     // width, height, tileCountX, tileCountY
     uvec4 extentAndTiles;
 
-    // tileSize, maxLightPerTile, cullingMode, debugMode
+    // tileSize, maxLightPerTile, cullingMode, guard band
     uvec4 tileParams;
 } deferredFrame;
 

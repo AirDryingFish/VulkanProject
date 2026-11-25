@@ -6,7 +6,11 @@
 - Upstream revision: `9429648735279342b4c32b8745f7904196607379`
 - vcpkg builtin baseline: `8e8dfb4ba483886936ded5ca201b500b8d8b0096`
 - fastgltf port version: `0.9.0`
-- Asset storage: small `.gltf`, `.glb`, and `.bin` fixtures are stored in ordinary Git, not Git LFS. Scene images and the two large scene `.bin` files listed in `.gitattributes` use Git LFS.
+- Asset storage: small `.gltf`, `.glb`, and `.bin` fixtures are stored in ordinary Git. Scene images and the larger scene binaries listed in `.gitattributes` use Git LFS.
+
+Antique Camera and Corset are unmodified Khronos sample GLBs from the same revision.
+Both models are CC0-1.0. Their directories include the upstream license and attribution,
+including the separate UX3D logo notice for Antique Camera.
 
 ## Verified Linux environment
 

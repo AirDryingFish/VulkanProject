@@ -57,6 +57,7 @@ inline const std::string TILE_LIGHTS_COMPUTE_SHADER_PATH = assetPath("shaders/de
 inline const std::string TEMPORAL_GEOMETRY_VERTEX_SHADER_PATH = assetPath("shaders/temporal/geometry.vert.spv");
 
 inline const std::string TEMPORAL_GEOMETRY_FRAGMENT_SHADER_PATH = assetPath("shaders/temporal/geometry.frag.spv");
+inline const std::string TEMPORAL_RESOLVE_FRAGMENT_SHADER_PATH = assetPath("shaders/temporal/resolve.frag.spv");
 
 inline const std::vector<const char*> validationLayers = {"VK_LAYER_KHRONOS_validation"};
 

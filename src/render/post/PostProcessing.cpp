@@ -144,8 +144,12 @@ void Renderer::recordToneMapping(const FrameToken& token, const RenderFrameData&
 {
     vkCmdBindPipeline(token.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, tonemapPipeline_);
     // 绑定 descriptor set
+    const auto& frame = frames_[token.frameIndex];
+
     const VkDescriptorSet postSet =
-        useDeferred ? deferredTargets_.at(token.frameIndex).postSet : postDescriptorSets_.at(token.frameIndex);
+        frame.recordedTemporalOutput
+            ? temporalHistoryTargets_[frame.temporalHistoryWrite].postSet
+            : (useDeferred ? deferredTargets_[token.frameIndex].postSet : postDescriptorSets_[token.frameIndex]);
     vkCmdBindDescriptorSets(token.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, postPipelineLayout_, 0, 1, &postSet,
                             0, nullptr);
 
@@ -200,6 +204,7 @@ void Renderer::recreateHdrTargets()
     const VkFormat oldDepthFormat = sceneDepthFormat_;
     const VkSampleCountFlagBits oldSamples = sceneSamples_;
 
+    destroyTemporalResolveResources();
     destroyHdrTargets();
     createHdrTargets();
 
@@ -220,4 +225,5 @@ void Renderer::recreateHdrTargets()
     createDeferredResources();
     createTemporalGeometryResources();
     createTemporalMotionResources();
+    createTemporalResolveResources();
 }

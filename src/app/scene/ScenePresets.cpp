@@ -12,6 +12,34 @@
 #include <stdexcept>
 #include <utility>
 
+namespace
+{
+std::vector<PointLight> makeSponzaLocalLights()
+{
+    std::vector<PointLight> lights;
+    lights.reserve(36);
+
+    // 沿中庭两侧布置固定灯光，覆盖地面和廊柱，便于对照全灯与 Tiled。
+    for (int station = -4; station <= 4; ++station)
+    {
+        for (float side : {-1.0f, 1.0f})
+        {
+            PointLight light{};
+            light.color = side < 0.0f ? glm::vec3(1.0f, 0.72f, 0.45f) : glm::vec3(0.45f, 0.68f, 1.0f);
+            light.intensity = 12.0f;
+            light.range = 4.5f;
+            light.position = {2.6f * static_cast<float>(station), side * 2.6f, 1.6f};
+            lights.push_back(light);
+
+            light.position = {light.position.x, side * 4.3f, 3.1f};
+            lights.push_back(light);
+        }
+    }
+
+    return lights;
+}
+} // namespace
+
 std::string Application::scenePresetUnavailableReason(ScenePreset preset) const
 {
     const auto& info = scenePresetInfo(preset);
@@ -164,7 +192,7 @@ void Application::loadScenePreset(ScenePreset preset)
     const ManyLightsSettings preparedManyLights{};
     std::vector<PointLight> preparedPointLights;
 
-    editor.showPointLightMarkers = preset != ScenePreset::ManyLights;
+    const bool sponzaLocalLights = preset == ScenePreset::SponzaLocalLights;
 
     preparingScenePreset = true;
     try
@@ -173,6 +201,10 @@ void Application::loadScenePreset(ScenePreset preset)
         if (preset == ScenePreset::ManyLights)
         {
             preparedPointLights = makeManyLights(preparedManyLights);
+        }
+        else if (sponzaLocalLights)
+        {
+            preparedPointLights = makeSponzaLocalLights();
         }
 
         scene.bounds(minimum, maximum);
@@ -201,7 +233,11 @@ void Application::loadScenePreset(ScenePreset preset)
             preparedCamera.lookAt({14.0f, -22.0f, 14.0f}, {0.0f, 15.0f, 0.0f});
         else if (preset == ScenePreset::Original)
             preparedCamera.lookAt({6.0f, -8.0f, 5.0f}, {0.0f, 0.0f, 0.0f});
-
+        else if (preset == ScenePreset::Sponza || sponzaLocalLights)
+        {
+            preparedCamera.fieldOfViewDegrees = 45.0f;
+            preparedCamera.lookAt({8.5f, 0.2f, 1.7f}, {-4.0f, 0.2f, 3.7f});
+        }
         else if (preset == ScenePreset::ManyLights)
         {
             preparedCamera.fieldOfViewDegrees = 45.0f;
@@ -284,6 +320,17 @@ void Application::loadScenePreset(ScenePreset preset)
     shadows.receiverBias = 0.0005f;
     shadows.center = center;
     shadows.halfExtent = std::max(radius * 1.05f, 1.0f);
+    editor.showPointLightMarkers = preset != ScenePreset::ManyLights && !sponzaLocalLights;
+
+    if (sponzaLocalLights)
+    {
+        scene.directionalLight.enabled = false;
+        scene.ambientLightIntensity = 0.02f;
+        scene.iblIntensity = 0.15f;
+        shadows.enabled = false;
+        display.gBufferView = GBufferView::Off;
+        display.exposureEv = 0.0f;
+    }
 
     if (preset == ScenePreset::ManyLights)
     {
