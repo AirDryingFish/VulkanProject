@@ -87,6 +87,17 @@ void Renderer::captureFrameTimingConfig(const FrameToken& token, const RenderFra
         frame.recordedTimingConfig.gBufferView = GBufferView::Off;
     }
 
+    const auto& temporalGeometry = temporalGeometryFrames_[token.frameIndex];
+    const auto& historyImages = temporalHistoryTargets_[frame.temporalHistoryWrite].images;
+    auto& formats = frame.recordedTimingConfig.temporalTargetFormats;
+    formats.motion = temporalGeometry.motion.format();
+    formats.surfaceKey = temporalGeometry.surfaceKey.format();
+
+    for (std::size_t i = 0; i < historyImages.size(); ++i)
+    {
+        formats.history[i] = historyImages[i].format();
+    }
+
     frame.recordedTimingConfig.shadowEnabled = data.directionalShadowsEnabled;
     frame.recordedTimingConfig.shadowPreview = data.showShadowDepth;
     frame.recordedTimingConfig.shadowPreviewLayer = data.shadowPreviewLayer;

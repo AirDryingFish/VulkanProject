@@ -26,6 +26,12 @@ void Application::drawImGui()
     actions.addGltfMeshObjects = [this](const std::string& path) { return addGltfMeshObjects(path); };
     actions.releaseMesh = [this](MeshHandle& mesh) { releaseMesh(mesh); };
     actions.applyManyLightsSettings = [this](const ManyLightsSettings& settings) { applyManyLightsSettings(settings); };
+    actions.requestTemporalReset = [this](TemporalResetReason reason)
+    {
+        renderer.requestTemporalReset(reason);
+        diagnostics.baseline.cancel("Capture cancelled: temporal history reset.");
+        diagnostics.startRequested = false;
+    };
     actions.resetCameraInput = [this] { cameraController.reset(window); };
     drawEditor(view, actions);
 }

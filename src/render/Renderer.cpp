@@ -244,11 +244,21 @@ void Renderer::immediateSubmit(std::function<void(VkCommandBuffer)>&& function)
     uploadContext_.immediateSubmit(std::move(function));
 }
 
-void Renderer::invalidateTransformHistory() noexcept
+void Renderer::requestTemporalReset(TemporalResetReason reason) noexcept
 {
-    transformHistory_.invalidate();
+    if (reason == TemporalResetReason::TransformDiscontinuity)
+    {
+        transformHistory_.invalidate();
+    }
+
     temporalHistoryValid_ = false;
     temporalJitterIndex_ = 0;
+    ++temporalResetGeneration_;
+}
+
+void Renderer::invalidateTransformHistory() noexcept
+{
+    requestTemporalReset(TemporalResetReason::TransformDiscontinuity);
 }
 
 std::vector<GpuBuffer> Renderer::uploadBuffers(const std::vector<BufferUploadRequest>& requests)

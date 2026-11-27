@@ -172,7 +172,7 @@ void Renderer::writeTemporalGeometryDescriptors(TemporalGeometryFrame& frame)
 
 glm::vec2 Renderer::temporalJitterForFrame(const DisplaySettings& display, const ShadowSettings& shadows, std::size_t objectCount) const noexcept
 {
-    if (!display.temporalJitterEnabled || !canResolveTemporal(display.renderPath, display.debugView, display.gBufferView, shadows.showDepth) || objectCount > temporalObjectLimit_)
+    if (!display.temporalJitterEnabled || !canResolveTemporal(display.temporalAAEnabled, display.renderPath, display.debugView, display.gBufferView, shadows.showDepth) || objectCount > temporalObjectLimit_)
     {
         return glm::vec2(0.0f);
     }
@@ -249,9 +249,18 @@ void Renderer::prepareTemporalGeometryFrame(const FrameToken& token, const Rende
     // 上一帧有没有 jitter
     const bool previousJittered = glm::vec2(uniforms.jitterUv.z, uniforms.jitterUv.w) != glm::vec2(0.0f);
     const bool historyValid = temporalHistoryValid_ && (jittered == previousJittered);
-    uniforms.frameInfo = {extent.width, extent.height, historyValid ? 1u : 0u, jittered ? temporalJitterIndex_ : 0u};
+    // uniforms.frameInfo = {extent.width, extent.height, historyValid ? 1u : 0u, jittered ? temporalJitterIndex_ : 0u};
+    const auto& settings = data.temporalResolve;
+    uniforms.resolveParams = {settings.historyWeight, settings.absoluteDepthTolerance, settings.relativeDepthTolerance, settings.normalDotThreshold};
+    std::uint32_t resolveFlags = historyValid ? temporalHistoryValidBit : 0u;
+    if (historyValid && !settings.colorClampEnabled)
+    {
+        resolveFlags |= temporalDisableColorClampBit;
+    }
+    uniforms.frameInfo = {extent.width, extent.height, resolveFlags, jittered ? temporalJitterIndex_ : 0u};
 
-    std::vector<TemporalObjectData> objects(count);
+    std::vector<TemporalObjectData>
+        objects(count);
     for (std::size_t i = 0; i < count; ++i)
     {
         const auto& object = (*data.objects)[i];

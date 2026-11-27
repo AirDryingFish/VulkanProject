@@ -9,6 +9,7 @@
 #define TEMPORAL_FRAME_SET 0
 #define TEMPORAL_FRAME_BINDING 10
 #include "temporal/temporal_frame.glsl"
+#include "temporal/history_status.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D currentHdr;
 layout(set = 0, binding = 1) uniform sampler2D currentMotion;
@@ -20,55 +21,80 @@ layout(set = 0, binding = 5) uniform sampler2D previousColor;
 layout(set = 0, binding = 6) uniform sampler2D previousDepth;
 layout(set = 0, binding = 7) uniform sampler2D previousNormal;
 layout(set = 0, binding = 8) uniform usampler2D previousKey;
-layout(set = 0, binding = 9) uniform usampler2D previousAge;
+layout(set = 0, binding = 9) uniform usampler2D previousStatus;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out float outLinearDepth;
 layout(location = 2) out vec4 outNormal;
 layout(location = 3) out uvec4 outKey;
-layout(location = 4) out uint outAge;
+layout(location = 4) out uint outHistoryStatus;
+
+const uint HISTORY_VALID_BIT = 1u << 0;
+const uint DISABLE_COLOR_CLAMP_BIT = 1u << 1;
 
 
 // 给 TAA 做一次历史颜色采样前的检查，用历史像素的数据判断颜色能不能参与当前帧的混合
-bool acceptsHistory(ivec2 pixel, ivec2 extent, uvec4 surfaceKey, vec3 normal, float expectedDepth, out uint age)
+// 返回第一个不满足的条件。上一帧的状态码不参与当前帧的判断。
+uint historyRejectReason(ivec2 pixel, ivec2 extent, bool sky, uvec4 surfaceKey,
+                         vec3 normal, float expectedDepth, out uint age)
 {
     age = 0u;
     if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, extent)))
     {
-        return false;
+        return HISTORY_OUTSIDE_VIEWPORT;
     }
 
     vec4 historyNormal = texelFetch(previousNormal, pixel, 0);
-    if (historyNormal.a < 0.5 || any(notEqual(texelFetch(previousKey, pixel, 0), surfaceKey)))
+    if ((historyNormal.a < 0.5) != sky)
     {
-        return false;
+        return HISTORY_COVERAGE_MISMATCH;
+    }
+
+    age = unpackHistoryAge(texelFetch(previousStatus, pixel, 0).r);
+    if (age == 0u)
+    {
+        return HISTORY_UNAVAILABLE;
+    }
+
+    if (sky)
+    {
+        return HISTORY_ACCEPTED;
+    }
+
+    if (any(notEqual(texelFetch(previousKey, pixel, 0), surfaceKey)))
+    {
+        return HISTORY_KEY_MISMATCH;
     }
 
     float historyDepth = texelFetch(previousDepth, pixel, 0).r;
     float tolerance = max(temporalFrame.resolveParams.y, temporalFrame.resolveParams.z * expectedDepth);
-    // 当前法线和历史帧法线方向距离多近
-    float normalAgreement = dot(normalize(historyNormal.xyz), normal);
-    age = texelFetch(previousAge, pixel, 0).r;
+    if (!(abs(historyDepth - expectedDepth) <= tolerance))
+    {
+        return HISTORY_DEPTH_MISMATCH;
+    }
 
-    return age > 0u && abs(historyDepth - expectedDepth) <= tolerance && normalAgreement >= temporalFrame.resolveParams.w;
+    float normalAgreement = dot(normalize(historyNormal.xyz), normal);
+    return normalAgreement >= temporalFrame.resolveParams.w ? HISTORY_ACCEPTED : HISTORY_NORMAL_MISMATCH;
 }
 
-// 当前表面点重投影回上一帧的 uv 后，可以从这个位置取回什么颜色。
-// 上一步的 acceptHistory 每次只判断一个历史像素能不能用。这一步把它用在双线性采样里，决定哪几个像素参与插值，以及各自多少权重
-bool sampleHistory(vec2 uv, ivec2 extent, uvec4 surfaceKey, vec3 normal, float expectedDepth, out vec3 color, out uint age)
+// 最近点决定是否继续。四点采样只累加通过检查的 tap。
+uint sampleHistory(vec2 uv, ivec2 extent, bool sky, uvec4 surfaceKey, vec3 normal, float expectedDepth,
+                   out vec3 color, out uint age)
 {
     color = vec3(0.0);
     age = 1u;
 
     if (!all(greaterThanEqual(uv, vec2(0.0))) || !all(lessThan(uv, vec2(1.0))))
     {
-        return false;
+        return HISTORY_OUTSIDE_VIEWPORT;
     }
 
     uint nearestAge;
-    if (!acceptsHistory(ivec2(floor(uv * vec2(extent))), extent, surfaceKey, normal, expectedDepth, nearestAge))
+    ivec2 nearestPixel = ivec2(floor(uv * vec2(extent)));
+    uint reason = historyRejectReason(nearestPixel, extent, sky, surfaceKey, normal, expectedDepth, nearestAge);
+    if (reason != HISTORY_ACCEPTED)
     {
-        return false;
+        return reason;
     }
 
     vec2 position = uv * vec2(extent) - 0.5;
@@ -76,20 +102,22 @@ bool sampleHistory(vec2 uv, ivec2 extent, uvec4 surfaceKey, vec3 normal, float e
     vec2 fraction = fract(position);
 
     float weightSum = 0.0;
-    // 记录这份历史颜色已经积累了多久，并给后续 resolve 决定混合权重时提供依据
-    age = min(nearestAge, 32u);
+    age = min(nearestAge, MAX_HISTORY_AGE);
 
-    // 使用围住这个采样点位置的四个像素计算混合颜色
     for (int y = 0; y < 2; ++y)
     {
         for (int x = 0; x < 2; ++x)
         {
-            float weight = (x == 0 ? 1.0 - fraction.x : fraction.x) * (y == 0 ? 1.0 - fraction.y : fraction.y);
-            ivec2 pixel = base + ivec2(x, y);
+            float weight = (x == 0 ? 1.0 - fraction.x : fraction.x) *
+                           (y == 0 ? 1.0 - fraction.y : fraction.y);
+            if (weight <= 0.0)
+            {
+                continue;
+            }
 
-            // 当前候选像素的历史年龄
+            ivec2 pixel = base + ivec2(x, y);
             uint tapAge;
-            if (weight <= 0.0 || !acceptsHistory(pixel, extent, surfaceKey, normal, expectedDepth, tapAge))
+            if (historyRejectReason(pixel, extent, sky, surfaceKey, normal, expectedDepth, tapAge) != HISTORY_ACCEPTED)
             {
                 continue;
             }
@@ -102,11 +130,11 @@ bool sampleHistory(vec2 uv, ivec2 extent, uvec4 surfaceKey, vec3 normal, float e
 
     if (weightSum <= 1e-5)
     {
-        return false;
+        return HISTORY_NO_VALID_TAPS;
     }
 
     color /= weightSum;
-    return true;
+    return HISTORY_ACCEPTED;
 }
 
 // 把 rgb 换成三个更容易分别理解的分量： y 表示亮度，co 表示红与蓝的差异，cg表示绿色相对于红蓝平均值的差异
@@ -145,6 +173,25 @@ vec3 clampHistoryColor(vec3 historyColor, vec3 currentColor, vec2 currentUv, vec
     return max(yCoCgToRgb(clampedColor), vec3(0.0));
 }
 
+bool reprojectSky(vec2 currentUv, out vec2 previousUv)
+{
+    previousUv = vec2(0.0);
+
+    vec4 worldFar = temporalFrame.inverseCurrentViewProjectionJittered * vec4(currentUv * 2.0 - 1.0, 1.0, 1.0);
+
+    vec3 farPoint = worldFar.xyz / worldFar.w;
+    vec3 worldDirection = farPoint - temporalFrame.cameraPosition.xyz;
+
+    vec4 previousClip = temporalFrame.previousViewProjectionUnjittered * vec4(worldDirection, 0.0);
+    if (!(previousClip.w > 0.0) || any(isnan(previousClip)) || any(isinf(previousClip)))
+    {
+        return false;
+    }
+
+    previousUv = previousClip.xy / previousClip.w * 0.5 + 0.5;
+    return true;
+}
+
 void main()
 {
     // C1 中 jitter 为零，颜色与元数据来自同一个输入 texel。
@@ -165,43 +212,79 @@ void main()
     outLinearDepth = 0.0;
     outNormal = vec4(0.0);
     outKey = uvec4(0u);
-    outAge = 1u;
+    outHistoryStatus = packHistoryStatus(1u, HISTORY_UNAVAILABLE);
 
     vec4 normalData = texelFetch(currentNormal, pixelRep, 0);
-    if (normalData.a < 0.5)
+    bool sky = normalData.a < 0.5;
+
+    if (!sky)
     {
-        return;
+        float depth = texelFetch(currentDepth, pixelRep, 0).r;
+        vec4 worldPosition = temporalFrame.inverseCurrentViewProjectionJittered *
+                             vec4(uvRep * 2.0 - 1.0, depth, 1.0);
+        worldPosition /= worldPosition.w;
+
+        outLinearDepth = -(temporalFrame.currentView * worldPosition).z;
+        outNormal = normalData;
+        outKey = texelFetch(currentKey, pixelRep, 0);
     }
-
-    float depth = texelFetch(currentDepth, pixelRep, 0).r;
-
-    vec4 worldPosition = temporalFrame.inverseCurrentViewProjectionJittered * vec4(uvRep * 2.0 - 1.0, depth, 1.0);
-    worldPosition /= worldPosition.w;
-
-    outLinearDepth = -(temporalFrame.currentView * worldPosition).z;
-    outNormal = normalData;
-    outKey = texelFetch(currentKey, pixelRep, 0);
-
 
     float configuredWeight = clamp(temporalFrame.resolveParams.x, 0.0, 0.99);
-    vec4 motion = texelFetch(currentMotion, pixelRep, 0);
-    if (temporalFrame.frameInfo.z == 0u || configuredWeight <= 0.0 || !(motion.w >= 0.5) || !(motion.z > 0.0))
+    uint resolveFlags = temporalFrame.frameInfo.z;
+
+    if (configuredWeight <= 0.0)
+    {
+        outHistoryStatus = packHistoryStatus(1u, HISTORY_WEIGHT_ZERO);
+        return;
+    }
+
+    if ((resolveFlags & HISTORY_VALID_BIT) == 0u)
     {
         return;
     }
-    vec2 previousUv = q + motion.xy;
+
+    vec2 previousUv;
+    vec3 surfaceNormal = vec3(0.0);
+    float expectedDepth = 0.0;
+
+    if (sky)
+    {
+        if (!reprojectSky(currentUv, previousUv))
+        {
+            outHistoryStatus = packHistoryStatus(1u, HISTORY_INVALID_REPROJECTION);
+            return;
+        }
+    }
+    else
+    {
+        vec4 motion = texelFetch(currentMotion, pixelRep, 0);
+        if (!(motion.w >= 0.5) || !(motion.z > 0.0))
+        {
+            outHistoryStatus = packHistoryStatus(1u, HISTORY_INVALID_REPROJECTION);
+            return;
+        }
+
+        previousUv = q + motion.xy;
+        surfaceNormal = normalize(normalData.xyz);
+        expectedDepth = motion.z;
+    }
 
     vec3 historyColor;
     uint historyAge;
-    if (!sampleHistory(previousUv, extent, outKey, normalize(normalData.xyz), motion.z, historyColor, historyAge))
+    uint reason = sampleHistory(previousUv, extent, sky, outKey, surfaceNormal, expectedDepth,
+                                historyColor, historyAge);
+    if (reason != HISTORY_ACCEPTED)
     {
+        outHistoryStatus = packHistoryStatus(1u, reason);
         return;
     }
 
-    vec3 clampedHistory = clampHistoryColor(historyColor, outColor.rgb, currentUv, invExtent);
-    // 最终颜色里，历史颜色占比对少
-    float historyWeight = min(configuredWeight, float(historyAge) / float(historyAge + 1u));
+    if ((resolveFlags & DISABLE_COLOR_CLAMP_BIT) == 0u)
+    {
+        historyColor = clampHistoryColor(historyColor, outColor.rgb, currentUv, invExtent);
+    }
 
-    outColor.rgb = mix(outColor.rgb, clampedHistory, historyWeight);
-    outAge = min(historyAge + 1u, 32u);
+    float historyWeight = min(configuredWeight, float(historyAge) / float(historyAge + 1u));
+    outColor.rgb = mix(outColor.rgb, historyColor, historyWeight);
+    outHistoryStatus = packHistoryStatus(min(historyAge + 1u, MAX_HISTORY_AGE), HISTORY_ACCEPTED);
 }

@@ -49,8 +49,11 @@ RenderFrameData buildSceneRenderData(const Scene& scene, const Camera& camera, c
     renderData.clearColor = display.clearColor;
     renderData.buildGBuffer = display.buildGBuffer;
     renderData.gBufferView = display.gBufferView;
+    renderData.temporalAAEnabled = display.temporalAAEnabled;
+    renderData.temporalResolve = display.temporalResolve;
     renderData.renderPath = display.renderPath;
     renderData.lightCullingMode = display.lightCullingMode;
+    renderData.temporalPreview = display.temporalPreview;
     // 材质、法线、光空间视图：黑色背景
     // LinearDepth：白色背景，表示没有表面。
     // HDR luminance：保留正常场景背景和天空。

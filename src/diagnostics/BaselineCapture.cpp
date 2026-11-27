@@ -144,7 +144,21 @@ void BaselineCapture::consume(const GpuTimingSnapshot& gpu)
 
 bool BaselineCapture::matchesConfig(const FrameTimingConfig& other) const
 {
-    return config.sceneId == other.sceneId && config.extent.width == other.extent.width &&
+    const auto& taa = config.temporalResolveSettings;
+    const auto& otherTaa = other.temporalResolveSettings;
+    const auto& formats = config.temporalTargetFormats;
+    const auto& otherFormats = other.temporalTargetFormats;
+    const bool sameTemporalConfig =
+        config.temporalResolveExecuted == other.temporalResolveExecuted &&
+        config.temporalJitterSampleCount == other.temporalJitterSampleCount &&
+        config.temporalResetGeneration == other.temporalResetGeneration && formats.motion == otherFormats.motion &&
+        formats.surfaceKey == otherFormats.surfaceKey && formats.history == otherFormats.history &&
+        config.temporalPreview == other.temporalPreview && taa.historyWeight == otherTaa.historyWeight &&
+        taa.absoluteDepthTolerance == otherTaa.absoluteDepthTolerance &&
+        taa.relativeDepthTolerance == otherTaa.relativeDepthTolerance &&
+        taa.normalDotThreshold == otherTaa.normalDotThreshold && taa.colorClampEnabled == otherTaa.colorClampEnabled;
+
+    return sameTemporalConfig && config.sceneId == other.sceneId && config.extent.width == other.extent.width &&
            config.extent.height == other.extent.height && config.sceneSamples == other.sceneSamples &&
            config.renderPath == other.renderPath && config.lightCullingMode == other.lightCullingMode &&
            config.gBufferGeometry == other.gBufferGeometry && config.gBufferView == other.gBufferView &&

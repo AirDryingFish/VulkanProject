@@ -38,7 +38,7 @@ void drawEditor(EditorView& view, const EditorActions& actions)
                 ImGui::EndTabItem();
             }
 
-            editor_panels::drawDisplay(view);
+            editor_panels::drawDisplay(view, actions);
 
             ImGui::EndTabBar();
         }

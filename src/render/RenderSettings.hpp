@@ -62,6 +62,30 @@ enum class GBufferView : std::uint32_t
     Motion = 8
 };
 
+enum class TemporalResetReason
+{
+    Manual,
+    SettingsChanged,
+    MaterialChanged,
+    TransformDiscontinuity
+};
+
+struct TemporalResolveSettings
+{
+    float historyWeight = 0.9f;
+    float absoluteDepthTolerance = 0.02f;
+    float relativeDepthTolerance = 0.01f;
+    float normalDotThreshold = 0.85f;
+    bool colorClampEnabled = true;
+};
+
+enum class TemporalPreview : std::int32_t
+{
+    Off = 0,
+    HistoryAge = 1,
+    Rejection = 2
+};
+
 struct DisplaySettings
 {
     RenderPath renderPath = RenderPath::Forward;
@@ -70,7 +94,10 @@ struct DisplaySettings
     bool buildGBuffer = false;
     GBufferView gBufferView = GBufferView::Off;
 
+    bool temporalAAEnabled = true;
     bool temporalJitterEnabled = true;
+    TemporalResolveSettings temporalResolve{};
+    TemporalPreview temporalPreview = TemporalPreview::Off;
 
     glm::vec4 clearColor{0.0f, 0.0f, 0.0f, 1.0f};
     DebugView debugView = DebugView::Lit;

@@ -44,13 +44,16 @@ void Renderer::createTemporalResolveResources()
     VK_CHECK(vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &temporalResolveSetLayout_));
 
     constexpr std::uint32_t resolveCount = MAX_FRAMES_IN_FLIGHT * 2;
+    // 每套 HDR 和 Age 有两套读写的历史图
+    constexpr std::uint32_t historyPostSetCount = 4;
+
     const std::array<VkDescriptorPoolSize, 2> poolSizes{
-        {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, resolveCount * 10 + 2},
+        {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, resolveCount * 10 + historyPostSetCount},
          {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, resolveCount}}};
 
     VkDescriptorPoolCreateInfo poolInfo{};
     poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    poolInfo.maxSets = resolveCount + 2;
+    poolInfo.maxSets = resolveCount + historyPostSetCount;
     poolInfo.poolSizeCount = static_cast<std::uint32_t>(poolSizes.size());
     poolInfo.pPoolSizes = poolSizes.data();
 
@@ -124,31 +127,37 @@ void Renderer::createTemporalResolveResources()
     }
 
     // 两套历史颜色分别拥有固定的 Tonemap set。
-    std::array<VkDescriptorSetLayout, 2> postLayouts{};
+    std::array<VkDescriptorSetLayout, historyPostSetCount> postLayouts{};
     postLayouts.fill(postDescriptorSetLayout_);
-    std::array<VkDescriptorSet, 2> postSets{};
+    std::array<VkDescriptorSet, historyPostSetCount> postSets{};
 
-    allocateInfo.descriptorSetCount = static_cast<std::uint32_t>(postSets.size());
+    allocateInfo.descriptorSetCount = historyPostSetCount;
     allocateInfo.pSetLayouts = postLayouts.data();
     VK_CHECK(vkAllocateDescriptorSets(device, &allocateInfo, postSets.data()));
 
     for (std::size_t index = 0; index < temporalHistoryTargets_.size(); ++index)
     {
         auto& target = temporalHistoryTargets_[index];
-        target.postSet = postSets[index];
+        target.postSet = postSets[index * 2];
+        target.agePreviewSet = postSets[index * 2 + 1];
 
-        const VkDescriptorImageInfo image{postSampler_.get(), target.images[0].view(),
-                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const std::array<VkDescriptorImageInfo, 2> images{
+            {{postSampler_.get(), target.images[0].view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+             {gBufferPreviewSampler_.get(), target.images[4].view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}}};
 
-        VkWriteDescriptorSet write{};
-        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        write.dstSet = target.postSet;
-        write.dstBinding = 0;
-        write.descriptorCount = 1;
-        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        write.pImageInfo = &image;
+        std::array<VkWriteDescriptorSet, 2> writes{};
+        for (std::size_t i = 0; i < writes.size(); ++i)
+        {
+            auto& write = writes[i];
+            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write.dstSet = postSets[index * 2 + i];
+            write.dstBinding = 0;
+            write.descriptorCount = 1;
+            write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            write.pImageInfo = &images[i];
+        }
 
-        vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+        vkUpdateDescriptorSets(device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
     }
 
     VkPipelineLayoutCreateInfo pipelineInfo{};
@@ -171,27 +180,29 @@ void Renderer::createTemporalResolveResources()
     config.depthWrite = false;
 
     temporalResolvePipeline_ = createGraphicsPipelineFromConfig(config);
+
+    config.fragShaderPath = TEMPORAL_AGE_PREVIEW_FRAGMENT_SHADER_PATH;
+    config.layout = postPipelineLayout_;
+    config.useDynamicRendering = useDynamicRenderingForPresent();
+    config.renderPass = config.useDynamicRendering ? VK_NULL_HANDLE : presentRenderPass_;
+    config.colorAttachmentFormats = {swapchain_->format()};
+    temporalAgePreviewPipeline_ = createGraphicsPipelineFromConfig(config);
+
     temporalResolveAvailable_ = true;
 
     std::cout << "Temporal resolve prepared: two histories, five outputs\n";
 }
 
-bool Renderer::canResolveTemporal(RenderPath path, DebugView debugView, GBufferView gBufferView, bool showShadowDepth) const noexcept
+bool Renderer::canResolveTemporal(bool enabled, RenderPath path, DebugView debugView, GBufferView gBufferView,
+                                  bool showShadowDepth) const noexcept
 {
-    return temporalResolveAvailable_ && path == RenderPath::Deferred && debugView == DebugView::Lit && gBufferView == GBufferView::Off && !showShadowDepth;
+    return enabled && temporalResolveAvailable_ && path == RenderPath::Deferred && debugView == DebugView::Lit &&
+           gBufferView == GBufferView::Off && !showShadowDepth;
 }
 
-void Renderer::recordTemporalResolve(const FrameToken& token, const RenderFrameData& data)
+void Renderer::recordTemporalResolve(const FrameToken& token)
 {
     auto& frame = frames_[token.frameIndex];
-
-    if (!temporalResolveAvailable_ || frame.recordedTimingConfig.renderPath != RenderPath::Deferred ||
-        !temporalGeometryFrames_[token.frameIndex].prepared || data.debugView != DebugView::Lit ||
-        frame.recordedTimingConfig.gBufferView != GBufferView::Off || data.showShadowDepth)
-    {
-        return;
-    }
-
     auto& target = temporalHistoryTargets_[frame.temporalHistoryWrite];
     const auto& functions = context_->deviceFunctions();
 
@@ -285,6 +296,21 @@ void Renderer::recordTemporalResolve(const FrameToken& token, const RenderFrameD
     frame.recordedTemporalOutput = true;
 }
 
+void Renderer::recordTemporalHistoryPreview(const FrameToken& token, TemporalPreview preview)
+{
+    const auto& frame = frames_[token.frameIndex];
+    const VkDescriptorSet set = temporalHistoryTargets_[frame.temporalHistoryWrite].agePreviewSet;
+
+    vkCmdBindPipeline(token.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, temporalAgePreviewPipeline_);
+    vkCmdBindDescriptorSets(token.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, postPipelineLayout_, 0, 1, &set, 0,
+                            nullptr);
+
+    PostPushConstants post{};
+    post.modes.x = static_cast<std::int32_t>(preview);
+    vkCmdPushConstants(token.commandBuffer, postPipelineLayout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(post), &post);
+    vkCmdDraw(token.commandBuffer, 3, 1, 0, 0);
+}
+
 void Renderer::destroyTemporalResolveResources() noexcept
 {
     const VkDevice device = context_->device();
@@ -292,6 +318,11 @@ void Renderer::destroyTemporalResolveResources() noexcept
     if (temporalResolvePool_ != VK_NULL_HANDLE)
     {
         vkDestroyDescriptorPool(device, temporalResolvePool_, nullptr);
+    }
+    if (temporalAgePreviewPipeline_ != VK_NULL_HANDLE)
+    {
+        vkDestroyPipeline(device, temporalAgePreviewPipeline_, nullptr);
+        temporalAgePreviewPipeline_ = VK_NULL_HANDLE;
     }
     if (temporalResolvePipeline_ != VK_NULL_HANDLE)
     {
@@ -319,6 +350,7 @@ void Renderer::destroyTemporalResolveResources() noexcept
     for (auto& target : temporalHistoryTargets_)
     {
         target.postSet = VK_NULL_HANDLE;
+        target.agePreviewSet = VK_NULL_HANDLE;
         for (auto& image : target.images)
         {
             image.reset();

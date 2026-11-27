@@ -19,8 +19,7 @@ void editor_panels::drawCamera(EditorView& view, const EditorActions& actions)
 
         if (ImGui::Button("Use shadow test camera"))
         {
-            view.diagnostics.baseline.cancel("Capture cancelled: test camera reset.");
-            view.diagnostics.startRequested = false;
+
 
             view.camera.lookAt({14.0f, -22.0f, 14.0f}, {0.0f, 15.0f, 0.0f});
 
@@ -30,6 +29,7 @@ void editor_panels::drawCamera(EditorView& view, const EditorActions& actions)
             view.camera.moveSpeed = 2.0f;
 
             actions.resetCameraInput();
+            actions.requestTemporalReset(TemporalResetReason::TransformDiscontinuity);
         }
 
         ImGui::EndDisabled();
@@ -50,6 +50,8 @@ void editor_panels::drawCamera(EditorView& view, const EditorActions& actions)
                 std::clamp(std::isfinite(view.camera.nearPlane) ? view.camera.nearPlane : 0.1f, 0.01f, 10.0f);
             view.camera.farPlane = std::clamp(std::isfinite(view.camera.farPlane) ? view.camera.farPlane : 1000.0f,
                                               std::max(10.0f, view.camera.nearPlane + 0.01f), 10000.0f);
+
+            actions.requestTemporalReset(TemporalResetReason::TransformDiscontinuity);
         }
         ImGui::DragFloat("Move Speed", &view.camera.moveSpeed, 0.1f, 0.1f, 30.0f);
         ImGui::DragFloat("Fast Multiplier", &view.camera.fastMultiplier, 0.1f, 1.0f, 10.0f);

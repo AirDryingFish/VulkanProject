@@ -77,6 +77,7 @@ private:
     {
         std::array<GpuImage, 5> images{};
         VkDescriptorSet postSet = VK_NULL_HANDLE;
+        VkDescriptorSet agePreviewSet = VK_NULL_HANDLE;
     };
 
     // 帧槽按 CPU 提交顺序循环复用；其索引与 acquire 返回的交换链图像索引独立。
@@ -278,9 +279,11 @@ private:
     VkDescriptorPool temporalResolvePool_ = VK_NULL_HANDLE;
     VkPipelineLayout temporalResolvePipelineLayout_ = VK_NULL_HANDLE;
     VkPipeline temporalResolvePipeline_ = VK_NULL_HANDLE;
+    VkPipeline temporalAgePreviewPipeline_ = VK_NULL_HANDLE;
 
     std::uint32_t temporalHistoryReadIndex_ = 0;
     bool temporalHistoryValid_ = false;
+    std::uint64_t temporalResetGeneration_ = 0;
     // renderer 的 resolve 资源是否可用
     bool temporalResolveAvailable_ = false;
 
@@ -424,11 +427,12 @@ private:
     bool createTemporalHistoryTargets();
     void createTemporalResolveResources();
 
-    // Lighting 后、Present 前调用，只保存正常 Deferred 画面。
-    void recordTemporalResolve(const FrameToken& token, const RenderFrameData& data);
+    // 在 Lighting 后、Present 前录制。调用方已确认 Resolve 可用且时域几何已准备。
+    void recordTemporalResolve(const FrameToken& token);
+    void recordTemporalHistoryPreview(const FrameToken& token, TemporalPreview preview);
 
     // 几何资源状态和当前显示模式，这帧是否允许走 resolve
-    bool canResolveTemporal(RenderPath path, DebugView debugView, GBufferView gBufferView, bool showShadowDepth) const noexcept;
+    bool canResolveTemporal(bool enabled, RenderPath path, DebugView debugView, GBufferView gBufferView, bool showShadowDepth) const noexcept;
 
     void destroyTemporalResolveResources() noexcept;
 
@@ -454,6 +458,8 @@ public:
     void recordFrame(const FrameToken& token, const RenderFrameData& data);
     FrameStatus endFrame(const FrameToken& token);
     void waitForAllFrames();
+
+    void requestTemporalReset(TemporalResetReason reason) noexcept;
 
     void invalidateTransformHistory() noexcept;
 

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <imgui.h>
 
-void editor_panels::drawDisplay(EditorView& view)
+void editor_panels::drawDisplay(EditorView& view, const EditorActions& actions)
 {
     if (ImGui::BeginTabItem("Display"))
     {
@@ -167,30 +167,68 @@ void editor_panels::drawDisplay(EditorView& view)
                                "White: invalid tile data.");
         }
 
-        const bool canJitter = deferredSelected && !previewActive && view.display.debugView == DebugView::Lit &&
-                               !view.shadows.showDepth && view.renderer.temporalResolveAvailable();
+        const bool canConfigureTaa = deferredSelected && !previewActive && view.display.debugView == DebugView::Lit &&
+                                     !view.shadows.showDepth && view.renderer.temporalResolveAvailable();
 
-        ImGui::BeginDisabled(!canJitter);
+        ImGui::BeginDisabled(!canConfigureTaa);
+        bool temporalSettingsChanged = ImGui::Checkbox("Temporal AA", &view.display.temporalAAEnabled);
 
-        if (ImGui::Checkbox("Temporal jitter", &view.display.temporalJitterEnabled))
-        {
-            view.diagnostics.baseline.cancel("Capture cancelled: temporal jitter changed.");
-            view.diagnostics.startRequested = false;
-        }
+        ImGui::BeginDisabled(!view.display.temporalAAEnabled);
+        temporalSettingsChanged |= ImGui::Checkbox("Temporal jitter", &view.display.temporalJitterEnabled);
 
+        auto& temporal = view.display.temporalResolve;
+        const auto sliderFlags = ImGuiSliderFlags_AlwaysClamp;
+
+        temporalSettingsChanged |=
+            ImGui::SliderFloat("History weight cap", &temporal.historyWeight, 0.0f, 0.99f, "%.2f", sliderFlags);
+        temporalSettingsChanged |= ImGui::SliderFloat("Absolute depth tolerance", &temporal.absoluteDepthTolerance,
+                                                      0.0f, 1.0f, "%.3f", sliderFlags);
+        temporalSettingsChanged |= ImGui::SliderFloat("Relative depth tolerance", &temporal.relativeDepthTolerance,
+                                                      0.0f, 0.05f, "%.3f", sliderFlags);
+        temporalSettingsChanged |=
+            ImGui::SliderFloat("Normal dot threshold", &temporal.normalDotThreshold, 0.0f, 1.0f, "%.2f", sliderFlags);
+        temporalSettingsChanged |= ImGui::Checkbox("Clamp history color", &temporal.colorClampEnabled);
+
+        const bool resetHistory = ImGui::Button("Reset TAA history");
+        ImGui::EndDisabled();
         ImGui::EndDisabled();
 
-        const bool showDepthRange = (!previewActive && view.display.debugView == DebugView::LinearDepth) ||
-                                    (previewActive && view.display.gBufferView == GBufferView::LinearDepth);
-
-        if (showDepthRange)
+        if (temporalSettingsChanged)
         {
-            ImGui::DragFloat("Depth display far", &view.display.debugDepthFar, 0.5f, view.camera.nearPlane + 0.001f,
-                             view.camera.farPlane, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-
-            ImGui::Text("Forward distance: %.3f .. %.3f", view.camera.nearPlane,
-                        std::max(view.display.debugDepthFar, view.camera.nearPlane + 0.001f));
+            actions.requestTemporalReset(TemporalResetReason::SettingsChanged);
         }
+        else if (resetHistory)
+        {
+            actions.requestTemporalReset(TemporalResetReason::Manual);
+        }
+
+        const bool canShowTemporalPreview = canConfigureTaa && view.display.temporalAAEnabled;
+        auto& temporalPreview = view.display.temporalPreview;
+        const char* temporalPreviews[] = {"Off", "History Age", "History Rejection"};
+        int previewMode = static_cast<int>(temporalPreview);
+
+        ImGui::BeginDisabled(!canShowTemporalPreview && temporalPreview == TemporalPreview::Off);
+        if (ImGui::Combo("Temporal preview", &previewMode, temporalPreviews, IM_ARRAYSIZE(temporalPreviews)) &&
+            (canShowTemporalPreview || previewMode == static_cast<int>(TemporalPreview::Off)))
+        {
+            temporalPreview = static_cast<TemporalPreview>(previewMode);
+            view.diagnostics.baseline.cancel("Capture cancelled: temporal preview changed.");
+            view.diagnostics.startRequested = false;
+        }
+        ImGui::EndDisabled();
+
+        const bool showingTemporalPreview = canShowTemporalPreview && temporalPreview != TemporalPreview::Off;
+        if (showingTemporalPreview && temporalPreview == TemporalPreview::HistoryAge)
+        {
+            ImGui::TextWrapped("Orange: current frame only. Blue to green: 2 to 32 frames.");
+        }
+        else if (showingTemporalPreview)
+        {
+            ImGui::TextWrapped("Black: accepted. Gray: no history. White: weight zero.");
+            ImGui::TextWrapped("Purple: invalid reprojection. Cyan: outside. Orange: sky/surface mismatch.");
+            ImGui::TextWrapped("Red: key. Blue: depth. Yellow: normal. Pink: no valid taps.");
+        }
+
 
         if (!previewActive && view.display.debugView == DebugView::Roughness)
         {
@@ -202,8 +240,8 @@ void editor_panels::drawDisplay(EditorView& view)
             ImGui::TextUnformatted("log2(Y): [-8, +8], scene-linear, before EV.");
         }
 
-        const bool usesToneMapping = previewActive ? view.display.gBufferView == GBufferView::Emissive
-                                                   : view.display.debugView == DebugView::Lit;
+        const bool usesToneMapping = (previewActive ? view.display.gBufferView == GBufferView::Emissive
+                                                                   : view.display.debugView == DebugView::Lit);
 
         ImGui::BeginDisabled(!usesToneMapping);
 

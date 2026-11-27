@@ -19,18 +19,20 @@ enum class GpuPass : std::uint32_t
     LightCull = 4,
     Lighting = 5,
     FrameGpu = 6,
+    TemporalResolve = 7,
 
-    Count = 7
+    Count = 8
 };
 
 inline constexpr std::uint32_t gpuPassCount = static_cast<std::uint32_t>(GpuPass::Count);
 inline constexpr std::uint32_t gpuTimestampQueryCount = gpuPassCount * 2;
 
 inline constexpr std::array<const char*, gpuPassCount> gpuPassNames{
-    "Shadow", "Scene (Forward)", "Post + UI", "Geometry", "LightCull", "Lighting", "Frame GPU"};
+    "Shadow", "Scene (Forward)", "Post + UI", "Geometry", "LightCull", "Lighting", "Frame GPU", "Temporal Resolve"};
 
 inline constexpr std::array<const char*, gpuPassCount> gpuPassCsvColumns{
-    "shadow_ms", "scene_ms", "post_ui_ms", "geometry_ms", "light_cull_ms", "lighting_ms", "frame_gpu_ms"};
+    "shadow_ms",     "scene_ms",    "post_ui_ms",   "geometry_ms",
+    "light_cull_ms", "lighting_ms", "frame_gpu_ms", "temporal_resolve_ms"};
 
 inline constexpr std::uint32_t gpuPassBit(GpuPass pass) noexcept
 {
@@ -62,6 +64,16 @@ struct ShadowTargetSummary
     std::uint32_t arrayLayers = 0;
 };
 
+// 保存实际创建的附件格式。未创建的附件为 VK_FORMAT_UNDEFINED。
+struct TemporalTargetFormats
+{
+    VkFormat motion = VK_FORMAT_UNDEFINED;
+    VkFormat surfaceKey = VK_FORMAT_UNDEFINED;
+
+    // 顺序与历史附件一致：color、linear depth、normal、surface key、age。
+    std::array<VkFormat, 5> history{};
+};
+
 // 配置跟随提交复制，延迟回来的 GPU 样本不能套用此刻 UI 的设置。
 struct FrameTimingConfig
 {
@@ -74,6 +86,14 @@ struct FrameTimingConfig
 
     bool gBufferGeometry = false;
     GBufferView gBufferView = GBufferView::Off;
+
+    // 本次提交的时域配置。jitter 样本数为 0 表示投影没有偏移。
+    bool temporalResolveExecuted = false;
+    std::uint32_t temporalJitterSampleCount = 0;
+    TemporalPreview temporalPreview = TemporalPreview::Off;
+    TemporalResolveSettings temporalResolveSettings{};
+    TemporalTargetFormats temporalTargetFormats{};
+    std::uint64_t temporalResetGeneration = 0;
 
     std::uint32_t shadowPreviewLayer = 0;
 
@@ -133,6 +153,11 @@ inline std::uint32_t expectedGpuPassMask(const FrameTimingConfig& config) noexce
         {
             mask |= gpuPassBit(GpuPass::LightCull);
         }
+    }
+
+    if (config.temporalResolveExecuted)
+    {
+        mask |= gpuPassBit(GpuPass::TemporalResolve);
     }
 
     return mask;
@@ -198,5 +223,7 @@ struct RenderTargetPayloadEstimate
     std::uint64_t shadowDepthBytes = 0;
     std::uint64_t gbufferBytes = 0;
     std::uint64_t deferredHdrBytes = 0;
+    std::uint64_t temporalGeometryBytes = 0;
+    std::uint64_t temporalHistoryBytes = 0;
     std::uint64_t totalBytes = 0;
 };

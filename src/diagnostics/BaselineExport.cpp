@@ -94,7 +94,7 @@ bool BaselineCapture::saveMetadata(const char* path) const
     { file << key << '=' << value.x << ' ' << value.y << ' ' << value.z << ' ' << value.w << '\n'; };
 
     // 采集身份和样本数量。
-    write("schema_version", 3);
+    write("schema_version", 4);
     write("warmup_first_submission_id", firstSubmissionId);
     write("first_measured_submission_id", samples.front().submissionId);
     write("last_measured_submission_id", samples.back().submissionId);
@@ -120,6 +120,31 @@ bool BaselineCapture::saveMetadata(const char* path) const
                              "excludes CPU waits and present");
     write("gbuffer_geometry", config.gBufferGeometry);
     write("gbuffer_samples", config.gBufferGeometry ? 1 : 0);
+    write("temporal_resolve_executed", config.temporalResolveExecuted);
+    write("temporal_jitter_sample_count", config.temporalJitterSampleCount);
+    write("temporal_jitter_sequence", config.temporalJitterSampleCount > 0 ? "Halton(2,3)" : "None");
+    write("temporal_preview_value", static_cast<std::int32_t>(config.temporalPreview));
+
+    write("temporal_reset_generation", config.temporalResetGeneration);
+
+    const auto& formats = config.temporalTargetFormats;
+    write("temporal_motion_format", static_cast<std::int32_t>(formats.motion));
+    write("temporal_surface_key_format", static_cast<std::int32_t>(formats.surfaceKey));
+    write("temporal_history_color_format", static_cast<std::int32_t>(formats.history[0]));
+    write("temporal_history_linear_depth_format", static_cast<std::int32_t>(formats.history[1]));
+    write("temporal_history_normal_format", static_cast<std::int32_t>(formats.history[2]));
+    write("temporal_history_surface_key_format", static_cast<std::int32_t>(formats.history[3]));
+    write("temporal_history_age_format", static_cast<std::int32_t>(formats.history[4]));
+
+    if (config.temporalResolveExecuted)
+    {
+        const auto& taa = config.temporalResolveSettings;
+        write("temporal_history_weight", taa.historyWeight);
+        write("temporal_absolute_depth_tolerance", taa.absoluteDepthTolerance);
+        write("temporal_relative_depth_tolerance", taa.relativeDepthTolerance);
+        write("temporal_normal_dot_threshold", taa.normalDotThreshold);
+        write("temporal_color_clamp", taa.colorClampEnabled);
+    }
     write("gbuffer_view", static_cast<std::int32_t>(config.gBufferView));
 
     // 阴影模式及输入参数。

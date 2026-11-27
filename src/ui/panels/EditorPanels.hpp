@@ -10,7 +10,7 @@ void drawInspector(EditorView& view, const EditorActions& actions);
 void drawLighting(EditorView& view, const EditorActions& actions);
 void drawShadows(EditorView& view);
 void drawCamera(EditorView& view, const EditorActions& actions);
-void drawDisplay(EditorView& view);
+void drawDisplay(EditorView& view, const EditorActions& actions);
 void drawDiagnostics(EditorView& view);
 void drawViewport(EditorView& view);
 } // namespace editor_panels

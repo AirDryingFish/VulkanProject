@@ -90,6 +90,9 @@ struct RenderFrameData
 
     bool buildGBuffer = false;
     GBufferView gBufferView = GBufferView::Off;
+    bool temporalAAEnabled = true;
+    TemporalResolveSettings temporalResolve{};
+    TemporalPreview temporalPreview = TemporalPreview::Off;
 
     std::string sceneId;
 

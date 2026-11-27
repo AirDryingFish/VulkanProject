@@ -9,13 +9,19 @@ std::optional<std::uint64_t> nominalBytesPerSample(VkFormat format) noexcept
 {
     switch (format)
     {
+    case VK_FORMAT_R32G32B32A32_UINT:
+        return 16;
+
     case VK_FORMAT_R16G16B16A16_SFLOAT:
         return 8;
+
     case VK_FORMAT_R8G8B8A8_UNORM:
     case VK_FORMAT_D32_SFLOAT:
+    case VK_FORMAT_R32_SFLOAT:
         return 4;
 
     case VK_FORMAT_D16_UNORM:
+    case VK_FORMAT_R16_UINT:
         return 2;
 
     case VK_FORMAT_D24_UNORM_S8_UINT:
@@ -118,8 +124,29 @@ RenderTargetPayloadEstimate Renderer::renderTargetPayloadEstimate() const noexce
         }
     }
 
+    for (const TemporalGeometryFrame& frame : temporalGeometryFrames_)
+    {
+        if (!addImage(frame.motion, result.temporalGeometryBytes) ||
+            !addImage(frame.surfaceKey, result.temporalGeometryBytes))
+        {
+            return result;
+        }
+    }
+
+    for (const TemporalHistoryTarget& target : temporalHistoryTargets_)
+    {
+        for (const GpuImage& image : target.images)
+        {
+            if (!addImage(image, result.temporalHistoryBytes))
+            {
+                return result;
+            }
+        }
+    }
+
     result.totalBytes = result.hdrColorBytes + result.msaaColorBytes + result.sceneDepthBytes +
-                        result.shadowDepthBytes + result.gbufferBytes + result.deferredHdrBytes;
+                        result.shadowDepthBytes + result.gbufferBytes + result.deferredHdrBytes +
+                        result.temporalGeometryBytes + result.temporalHistoryBytes;
     result.complete = true;
     return result;
 }

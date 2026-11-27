@@ -47,6 +47,7 @@ void editor_panels::drawInspector(EditorView& view, const EditorActions& actions
         }
         else
         {
+            bool materialChanged = false;
             MaterialHandle& selectedMaterial = selectedSceneObject->material;
             const char* previewName =
                 selectedMaterial && !selectedMaterial->name.empty() ? selectedMaterial->name.c_str() : "None";
@@ -64,6 +65,7 @@ void editor_panels::drawInspector(EditorView& view, const EditorActions& actions
                     if (ImGui::Selectable(candidate->name.c_str(), isSelected))
                     {
                         selectedMaterial = candidate;
+                        materialChanged |= !isSelected;
                         view.editor.sceneClickConsumed = true;
                     }
 
@@ -80,13 +82,12 @@ void editor_panels::drawInspector(EditorView& view, const EditorActions& actions
             {
                 Material& material = *selectedMaterial;
                 ImGui::Text("Editing: %s", material.name.c_str());
-                ImGui::ColorEdit3("Albedo Tint",
-                                  &material.baseColorFactor.x); // 修改从&material.baseColorFactor.x地址起的3个分量
-                ImGui::SliderFloat("Metallic multiplier", &material.metallicFactor, 0.0f, 1.0f);
-                ImGui::SliderFloat("Roughness multiplier", &material.roughnessFactor, 0.0f, 1.0f);
-                ImGui::SliderFloat("Occlusion strength", &material.occlusionStrength, 0.0f, 1.0f);
-                ImGui::SliderFloat("Normal scale", &material.normalScale, 0.0f, 2.0f);
-                ImGui::ColorEdit3("Emissive Factor", &material.emissiveFactor.x);
+                materialChanged |= ImGui::ColorEdit3("Albedo Tint", &material.baseColorFactor.x);
+                materialChanged |= ImGui::SliderFloat("Metallic multiplier", &material.metallicFactor, 0.0f, 1.0f);
+                materialChanged |= ImGui::SliderFloat("Roughness multiplier", &material.roughnessFactor, 0.0f, 1.0f);
+                materialChanged |= ImGui::SliderFloat("Occlusion strength", &material.occlusionStrength, 0.0f, 1.0f);
+                materialChanged |= ImGui::SliderFloat("Normal scale", &material.normalScale, 0.0f, 2.0f);
+                materialChanged |= ImGui::ColorEdit3("Emissive Factor", &material.emissiveFactor.x);
                 std::size_t objectReferenceCount = 0;
                 for (const SceneObject& object : view.scene.objects)
                 {
@@ -96,6 +97,11 @@ void editor_panels::drawInspector(EditorView& view, const EditorActions& actions
                     }
                 }
                 ImGui::TextDisabled("Used by %zu scene object(s)", objectReferenceCount);
+            }
+
+            if (materialChanged)
+            {
+                actions.requestTemporalReset(TemporalResetReason::MaterialChanged);
             }
         }
 

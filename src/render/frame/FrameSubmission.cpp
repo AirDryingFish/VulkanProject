@@ -351,8 +351,23 @@ void Renderer::recordFrame(const FrameToken& token, const RenderFrameData& data)
         endGpuPass(GpuPass::Scene);
     }
 
+    auto& timing = frame.recordedTimingConfig;
+    const bool resolveAllowed = canResolveTemporal(data.temporalAAEnabled, timing.renderPath, data.debugView,
+                                                   data.gBufferView, data.showShadowDepth);
+    if (resolveAllowed && temporalGeometryFrames_[token.frameIndex].prepared)
+    {
+        beginGpuPass(GpuPass::TemporalResolve);
+        recordTemporalResolve(token);
+        endGpuPass(GpuPass::TemporalResolve);
+    }
+
+    timing.temporalResolveExecuted = frame.recordedTemporalOutput;
+    const bool usedJitter = data.camera.jitterUv != glm::vec2(0.0f);
+    timing.temporalJitterSampleCount = usedJitter ? temporalJitterSampleCount_ : 0u;
+    timing.temporalPreview = timing.temporalResolveExecuted ? data.temporalPreview : TemporalPreview::Off;
+    timing.temporalResolveSettings = timing.temporalResolveExecuted ? data.temporalResolve : TemporalResolveSettings{};
+
     VkClearValue presentClear{};
-    recordTemporalResolve(token, data);
     presentClear.color = {{0.0f, 0.0f, 0.0f, 1.0f}};
 
     beginGpuPass(GpuPass::PostAndUi);
@@ -365,6 +380,10 @@ void Renderer::recordFrame(const FrameToken& token, const RenderFrameData& data)
     if (frame.recordedTimingConfig.gBufferView != GBufferView::Off)
     {
         recordGBufferPreview(token, data);
+    }
+    else if (data.temporalPreview != TemporalPreview::Off && frame.recordedTemporalOutput)
+    {
+        recordTemporalHistoryPreview(token, data.temporalPreview);
     }
     else
     {
@@ -494,16 +513,18 @@ FrameStatus Renderer::endFrame(const FrameToken& token)
         temporalHistoryReadIndex_ = frame.temporalHistoryWrite;
         temporalHistoryValid_ = true;
     }
-    else
+    else if (temporalHistoryValid_)
     {
         // 变换历史已推进，旧颜色不能再与下一帧的 motion 配对。
         temporalHistoryValid_ = false;
+        ++temporalResetGeneration_;
     }
 
     const bool submittedJitter = frame.recordedTemporalOutput && transformHistory_.previous().jitterUv != glm::vec2(0.0f);
     temporalJitterIndex_ = submittedJitter ? (temporalJitterIndex_ + 1u) % temporalJitterSampleCount_ : 0u;
 
     currentCpuTiming_.submissionId = submissionId;
+    frame.recordedTimingConfig.temporalResetGeneration = temporalResetGeneration_;
     currentCpuTiming_.config = frame.recordedTimingConfig;
 
     if (gpuTimingSupported_)

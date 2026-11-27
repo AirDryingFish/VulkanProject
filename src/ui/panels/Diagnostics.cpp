@@ -116,6 +116,15 @@ void drawTimingConfig(const char* id, const FrameTimingConfig& config)
     metricRow("G-buffer view");
     ImGui::Text("%d", static_cast<int>(config.gBufferView));
 
+    metricRow("Temporal Resolve");
+    ImGui::TextUnformatted(config.temporalResolveExecuted ? "Executed" : "Not executed");
+
+    metricRow("Temporal jitter samples");
+    ImGui::Text("%u", config.temporalJitterSampleCount);
+
+    metricRow("Temporal reset generation");
+    ImGui::Text("%llu", static_cast<unsigned long long>(config.temporalResetGeneration));
+
     metricRow("Shadows");
     ImGui::TextUnformatted(config.shadowEnabled ? "Draw enabled" : "Clear only");
 
@@ -442,7 +451,9 @@ void drawDiagnosticsBaseline(EditorView& view)
 {
     const bool hasAnimatedObjects = std::any_of(view.scene.objects.begin(), view.scene.objects.end(),
                                                 [](const SceneObject& object) { return object.autoRotate; });
+
     const bool canStart = view.renderer.gpuTimingSnapshot().supported && view.display.debugView == DebugView::Lit &&
+                          view.display.temporalPreview == TemporalPreview::Off &&
                           !view.pendingScenePreset.has_value() && !hasAnimatedObjects &&
                           !view.diagnostics.baseline.running && !view.diagnostics.startRequested;
 
@@ -489,6 +500,10 @@ void drawDiagnosticsBaseline(EditorView& view)
     else if (view.display.debugView != DebugView::Lit)
     {
         ImGui::TextWrapped("Select Lit in Display to start a baseline.");
+    }
+    else if (view.display.temporalPreview != TemporalPreview::Off)
+    {
+        ImGui::TextWrapped("Turn off Temporal preview to start a baseline.");
     }
     else if (hasAnimatedObjects)
     {
@@ -624,11 +639,13 @@ void drawDiagnosticsResources(EditorView& view)
         showBytes("Shadow depth", targets.shadowDepthBytes);
         showBytes("G-buffer", targets.gbufferBytes);
         showBytes("Deferred HDR", targets.deferredHdrBytes);
+        showBytes("Temporal motion + surface key", targets.temporalGeometryBytes);
+        showBytes("Temporal history", targets.temporalHistoryBytes);
         showBytes("Total", targets.totalBytes);
         ImGui::EndTable();
     }
     ImGui::TextWrapped(
-        "Nominal pixel data across all live frame slots. Actual memory allocations may include padding.");
+        "Nominal pixel data across all live render targets. Actual memory allocations may include padding.");
 
     ImGui::Spacing();
     ImGui::SeparatorText("VMA memory snapshot");

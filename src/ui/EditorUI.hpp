@@ -47,6 +47,7 @@ struct EditorActions
     std::function<GltfImportResult(const std::string&)> addGltfMeshObjects;
     std::function<void(MeshHandle&)> releaseMesh;
     std::function<void(const ManyLightsSettings&)> applyManyLightsSettings;
+    std::function<void(TemporalResetReason)> requestTemporalReset;
     std::function<void()> resetCameraInput;
 };
 

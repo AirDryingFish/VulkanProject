@@ -2,6 +2,10 @@
 
 #include <glm/glm.hpp>
 #include <cstddef>
+#include <cstdint>
+
+inline constexpr std::uint32_t temporalHistoryValidBit = 1u << 0;
+inline constexpr std::uint32_t temporalDisableColorClampBit = 1u << 1;
 
 // shader 的时序数据
 // object A   ->    使用同一份 frameData    ->  objectData[0]: A 上一帧模型矩阵、ID
@@ -24,10 +28,10 @@ struct alignas(16) TemporalFrameUniforms
     glm::vec4 jitterUv{0.0f};
 
     // 历史权重、绝对深度阈值、相对深度阈值、法线阈值
-    glm::vec4 resolveParams{0.9f, 0.02f, 0.01f, 0.85f};
+    glm::vec4 resolveParams{0.0f};
 
     // xy: extent
-    // z: 颜色历史有效
+    // z: Resolve 标志位，bit 0 历史有效，bit 1 禁用颜色钳制
     // w: jitter 样本序号
     glm::uvec4 frameInfo{0u};
 };
