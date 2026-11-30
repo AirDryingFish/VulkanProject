@@ -188,6 +188,11 @@ void Renderer::createTemporalResolveResources()
     config.colorAttachmentFormats = {swapchain_->format()};
     temporalAgePreviewPipeline_ = createGraphicsPipelineFromConfig(config);
 
+    config.fragShaderPath = TEMPORAL_REPROJECTED_HISTORY_PREVIEW_FRAGMENT_SHADER_PATH;
+    config.layout = temporalResolvePipelineLayout_;
+    temporalReprojectedHistoryPreviewPipeline_ = createGraphicsPipelineFromConfig(config);
+
+
     temporalResolveAvailable_ = true;
 
     std::cout << "Temporal resolve prepared: two histories, five outputs\n";
@@ -299,6 +304,17 @@ void Renderer::recordTemporalResolve(const FrameToken& token)
 void Renderer::recordTemporalHistoryPreview(const FrameToken& token, TemporalPreview preview)
 {
     const auto& frame = frames_[token.frameIndex];
+    if (preview == TemporalPreview::ReprojectedHistory)
+    {
+        const VkDescriptorSet set = temporalResolveSets_[token.frameIndex][frame.temporalHistoryRead];
+        vkCmdBindPipeline(token.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          temporalReprojectedHistoryPreviewPipeline_);
+        vkCmdBindDescriptorSets(token.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, temporalResolvePipelineLayout_, 0,
+                                1, &set, 0, nullptr);
+        vkCmdDraw(token.commandBuffer, 3, 1, 0, 0);
+        return;
+    }
+
     const VkDescriptorSet set = temporalHistoryTargets_[frame.temporalHistoryWrite].agePreviewSet;
 
     vkCmdBindPipeline(token.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, temporalAgePreviewPipeline_);
@@ -319,6 +335,13 @@ void Renderer::destroyTemporalResolveResources() noexcept
     {
         vkDestroyDescriptorPool(device, temporalResolvePool_, nullptr);
     }
+
+    if (temporalReprojectedHistoryPreviewPipeline_ != VK_NULL_HANDLE)
+    {
+        vkDestroyPipeline(device, temporalReprojectedHistoryPreviewPipeline_, nullptr);
+        temporalReprojectedHistoryPreviewPipeline_ = VK_NULL_HANDLE;
+    }
+
     if (temporalAgePreviewPipeline_ != VK_NULL_HANDLE)
     {
         vkDestroyPipeline(device, temporalAgePreviewPipeline_, nullptr);

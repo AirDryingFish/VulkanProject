@@ -204,7 +204,7 @@ void editor_panels::drawDisplay(EditorView& view, const EditorActions& actions)
 
         const bool canShowTemporalPreview = canConfigureTaa && view.display.temporalAAEnabled;
         auto& temporalPreview = view.display.temporalPreview;
-        const char* temporalPreviews[] = {"Off", "History Age", "History Rejection"};
+        const char* temporalPreviews[] = {"Off", "History Age", "History Rejection", "Reprojected history"};
         int previewMode = static_cast<int>(temporalPreview);
 
         ImGui::BeginDisabled(!canShowTemporalPreview && temporalPreview == TemporalPreview::Off);
@@ -222,13 +222,16 @@ void editor_panels::drawDisplay(EditorView& view, const EditorActions& actions)
         {
             ImGui::TextWrapped("Orange: current frame only. Blue to green: 2 to 32 frames.");
         }
-        else if (showingTemporalPreview)
+        else if (showingTemporalPreview && temporalPreview == TemporalPreview::Rejection)
         {
             ImGui::TextWrapped("Black: accepted. Gray: no history. White: weight zero.");
             ImGui::TextWrapped("Purple: invalid reprojection. Cyan: outside. Orange: sky/surface mismatch.");
             ImGui::TextWrapped("Red: key. Blue: depth. Yellow: normal. Pink: no valid taps.");
         }
-
+        else if (showingTemporalPreview && temporalPreview == TemporalPreview::ReprojectedHistory)
+        {
+            ImGui::TextWrapped("History color before rejection and blending. Purple: no usable history coordinates.");
+        }
 
         if (!previewActive && view.display.debugView == DebugView::Roughness)
         {

@@ -62,6 +62,9 @@ inline const std::string TEMPORAL_RESOLVE_FRAGMENT_SHADER_PATH = assetPath("shad
 inline const std::string TEMPORAL_AGE_PREVIEW_FRAGMENT_SHADER_PATH =
     assetPath("shaders/temporal/history_age_preview.frag.spv");
 
+inline const std::string TEMPORAL_REPROJECTED_HISTORY_PREVIEW_FRAGMENT_SHADER_PATH =
+    assetPath("shaders/temporal/reprojected_history_preview.frag.spv");
+
 inline const std::vector<const char*> validationLayers = {"VK_LAYER_KHRONOS_validation"};
 
 inline const std::vector<const char*> deviceExtensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME

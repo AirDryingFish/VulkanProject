@@ -280,6 +280,7 @@ private:
     VkPipelineLayout temporalResolvePipelineLayout_ = VK_NULL_HANDLE;
     VkPipeline temporalResolvePipeline_ = VK_NULL_HANDLE;
     VkPipeline temporalAgePreviewPipeline_ = VK_NULL_HANDLE;
+    VkPipeline temporalReprojectedHistoryPreviewPipeline_ = VK_NULL_HANDLE;
 
     std::uint32_t temporalHistoryReadIndex_ = 0;
     bool temporalHistoryValid_ = false;

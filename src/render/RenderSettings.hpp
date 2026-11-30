@@ -83,7 +83,8 @@ enum class TemporalPreview : std::int32_t
 {
     Off = 0,
     HistoryAge = 1,
-    Rejection = 2
+    Rejection = 2,
+    ReprojectedHistory = 3
 };
 
 struct DisplaySettings
