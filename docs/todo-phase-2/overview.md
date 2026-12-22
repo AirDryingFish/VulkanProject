@@ -1,106 +1,61 @@
-# Phase 2：从高级光栅渲染到 ReSTIR
+# Phase 2：从现代光栅到实时 RTX 与参考路径追踪
 
-本文接续 [Phase 1 开发路线图](../todo-phase-1/overview.md)，作为后续手敲开发的大纲。
+**当前任务为 [GTAO 空间滤波与间接漫反射合成](stage-a1-screen-space-ambient-occlusion.md)，随后进入
+[阶段 4 硬件光追与 Ray Query](stage-4-ray-query.md)。** 用同一机位的 CSM 和光追阴影作为第一个 RTX 对照。
 
-原规划日期：2026-09-23；原源码基线：`98fd00f`（`Support mask material`）。
-进度核对：2026-11-12，源码基线 `30b26ae`；当前已完成 Deferred/Tiled 主链与模块、目录整理。
-本文区分实现与运行验收；未来阶段仍是规划，不因写出指南而视为实现。
+路线更新于 2026-12-22，已提交的渲染代码以 `49c65e8` 为基线，接续 [Phase 1](../todo-phase-1/overview.md)。保留阶段 0–7 的编号，阶段 5 扩展为
+直接光、参考路径追踪和实时混合渲染三组。各指南中的历史起点与当时的手敲顺序供复盘，当前安排以本文为准。
 
-> 当前类名和源码路径见 [README · 源码目录](../../README.md#源码目录)。下文的开发顺序和未勾选验收项继续保留；当前实现状态以本次核对及 Stage 3 指南为准，不能把历史清单当作代码尚不存在。
+## 1. 当前进度
 
-项目目标包含引擎图形工程师求职展示：逐步积累渲染算法、GPU 数据与同步管理、性能分析和技术
-表达能力。每个重点功能应有可运行的对照、可解释的取舍和实际测量结果。
-
-当前 Stage 0 基线工具、Stage 0.5 能力管理、Stage 1 CSM、Stage 2 Deferred/Tiled 的核心实现已有。
-Stage 2 当前包含四 MRT + D32、完整 Deferred 光照、1024 点光 SSBO、Compute Tiled、调试热图与七个 GPU 计时区间。
-**可以进入 Stage 3：Motion Vectors、提交历史与基础 TAA。** 稳定身份、previous transforms、history 与 jitter 尚未实现；
-具体当前代码约束、目录归属和第一轮手敲步骤见 [Stage 3 指南](stage-3-motion-history-taa.md)。
-专项画质、性能归档与未执行的平台/生命周期检查继续按实际结果收口，不把短运行等同于完整验收。
-
-分阶段手敲指南：
-
-- [阶段 0：可测量、可观察的渲染基线](stage-0-rendering-baseline.md)
-- [阶段 0.5：Vulkan 能力管理与现代化](stage-0-5-vulkan-modernization.md)
-- [阶段 1：四级 Cascaded Shadow Maps](stage-1-cascaded-shadow-maps.md)
-- [阶段 2：Deferred Rendering 与 Tiled 多光源剔除](stage-2-deferred-tiled-lighting.md)
-- [阶段 3：Motion Vectors、提交历史与基础 TAA](stage-3-motion-history-taa.md)
-
-## 1. 当前起点与 Phase 1 收尾边界
-
-当前基础前向 PBR 渲染器已具备进入新阶段的条件，但 Phase 1 原路线图尚未全部完成。
-
-| 能力 | 当前情况 | Phase 2 如何复用 |
+| 模块 | 已有实现 | 下一项验证或开发 |
 |---|---|---|
-| VulkanContext / Swapchain / Renderer、VMA 资源封装 | 核心代码已有 | 继续扩展资源与 pass，保持所有权明确 |
-| glTF、Mesh 共享、材质、节点变换 | 主链路已有，已补双面与 Alpha Mask | 作为光栅和光追的共同场景输入 |
-| 方向光阴影、PCF、深度预览 | 已有 Single/四级 CSM、稳定拟合、过渡及逐层预览 | Deferred 复用，并作为光追阴影的对照；专项画质验收仍待收口 |
-| HDR Scene → Post → Present → ImGui | 已接通 | Deferred 和光追继续输出线性 HDR |
-| 曝光、ACES fitted | 已有 EV、Reinhard 与 ACES fitted（Narkowicz） | 固定后续算法比较的显示条件 |
-| 材质与深度 Debug Views | 已有材质、法线、深度、HDR 亮度与光空间视图 | 后续扩展到 G-buffer、重投影和光追命中 |
-| GPU timestamp / pass 耗时 | 已有七个区间、状态、提交 ID 和延迟读回 | 保持测量契约，比较迁移/算法成本 |
-| CPU / draw / 资源 / CSV | 已有主机六区间、绘制量、VMA、300 行配对采集与配置旁置归档 | 基线夹具需适配七区间 mask；完整条件对照按实际记录 |
-| Bloom、FXAA | 尚未完成 | Bloom 纳入 A-2 显示收尾；FXAA 选做，主要抗锯齿目标为 TAA |
-| 多光源剔除、屏幕空间效果与绘制优化 | Stage 2 已有全灯/Tiled、溢出回退与热图；AO/SSR/绘制优化尚未实现 | Stage 3 后按 A-1、A-3、A-4 继续，逐项实现与测量 |
-| Vulkan API / 能力管理 | 首选请求 1.3，已有版本协商/Features2；本次设备启用 Synchronization2 / Dynamic Rendering | 新增 pass 复用主帧路径约定；兼容设备与跨平台按实际验证范围声明 |
-| 光追能力 | 尚未建立 RT feature 路径 | 阶段 4 复用能力框架，补齐 BDA、加速结构、Ray Query 及依赖 |
+| [阶段 0 诊断](stage-0-rendering-baseline.md) | CPU/GPU 按提交 ID 配对，八个 GPU 计时区间，CSV 和配置导出 | 控制 GPU 频率与后台负载，按固定路线复测 |
+| [阶段 0.5 设备能力](stage-0-5-vulkan-modernization.md) | 版本协商、Features2、Synchronization2、主帧 Dynamic Rendering | 独立查询和启用光追能力，保留光栅回退 |
+| [阶段 1 方向光阴影](stage-1-cascaded-shadow-maps.md) | 单图、四级 CSM、PCF、过渡和层预览 | 固定近远物体、斜面、屏幕外投影及运动镜头 |
+| [阶段 2 延迟光照](stage-2-deferred-tiled-lighting.md) | 四个颜色附件与 D32、全灯与 Compute Tiled、1024 点光容量、溢出回退 | 对比相同可见性定义下的亮度与耗时 |
+| [阶段 3 时域渲染](stage-3-motion-history-taa.md) | 六附件变体、相机与刚体运动矢量、表面身份、抖动、TAA、历史诊断 | 拍摄物体运动、遮挡显露、相机跳切与历史重置 |
+| [A-1 环境遮蔽](stage-a1-screen-space-ambient-occlusion.md) | 本地实验已有 SSAO probe 与 GTAO raw 预览，主线尚未包含 | 核对预览，建立独立目标、保边滤波、Lit 合成及开关对照 |
+| [阶段 4 硬件光追](stage-4-ray-query.md) | 尚未接入 | 设备能力、网格地址、加速结构、方向光可见度 |
 
-Phase 1 中的旧复选框和历史实施顺序保留为原始记录，不能直接代表当前进度。迁移任务时应区分：
+当前光照见 [lighting.glsl](../../assets/shaders/shared/lighting.glsl)。方向光使用阴影贴图，点光源按范围衰减，
+尚未查询几何遮挡。漫反射环境光和粗糙镜面反射主要来自 IBL。优先解决花盆与地面的接触阴影、拱廊内的
+间接光层次、帘布向墙面的颜色反弹，以及屏幕外物体的反射。场景与操作见 [场景预设](../scene-presets.md)。
 
-- **实现已有、待验收**：不能因为代码存在就标记为全部验证通过。
-- **尚未实现、明确延期**：FXAA 和未纳入本大纲的后处理专题保留为选做，不以此阻塞主线。
-- **转入 Phase 2**：CSM、基础 GPU 测量、曝光/ACES、Bloom、所需调试视图及 Vulkan 能力管理与现代化。
+## 2. 六个月开发计划
 
-Phase 1 的 Stage 8/9 不必整章做完才进入本阶段。GPU 测量提前到阶段 0，版本与能力管理、
-Synchronization2、Dynamic Rendering 纳入阶段 0.5。Timeline Semaphore、Bindless 和 Render Graph
-在出现对应需求时引入，不与本次 API 现代化绑成一次整体重构。
+以 2026 年 12 月下旬为起点，目标在 2027 年 6 月形成可运行、可解释、可复测的渲染作品。
+按每周约 15–20 小时估算。月份表示预算，进度以右栏能实际复现的结果为准。
 
-## 2. 总目标与阶段依赖
-
-**总目标：构建可分析、可优化的现代实时渲染器，在同一套场景、材质与 HDR 输出基础上，比较
-不同算法的正确性、画质和 CPU/GPU 成本，并逐步进入 ReSTIR。**
-
-推荐学习顺序：
-
-```text
-阶段 0：可测量、可观察的基础基线
-    ↓
-阶段 0.5：版本与能力管理 → Synchronization2 → Dynamic Rendering
-    ↓
-阶段 1：CSM
-    ↓
-阶段 2：Deferred / G-buffer / Tiled 或 Clustered 多光源剔除
-    ↓
-阶段 3：Motion Vectors / History / 完整基础 TAA
-    ↓
-A 基础收尾：A-1 GTAO + A-2 Bloom + A-3 CPU 剔除与实例化
-    ├── A 进阶：A-3 GPU 剔除 / Indirect / Hi-Z、A-4 SSR、A-5 选做专题
-    │           可穿插推进，不阻塞阶段 4
-    ↓
-阶段 4：BLAS / TLAS / Ray Query
-    ↓
-阶段 5：Monte Carlo 直接光照参考路径
-    ↓
-阶段 6：ReSTIR DI
-    ↓
-阶段 7：间接光、ReSTIR GI / PT（后续研究目标）
-```
-
-这是学习顺序，不是全部算法的硬依赖：CSM 并不是光追的前提，Deferred 也不是 ReSTIR
-唯一可用的表面数据来源。保留这些步骤，是为了逐步建立阴影、多附件、时域数据和采样的经验。
-
-为保持已有学习记录的连续性，保留阶段 0–7 编号，在 0 与 1 之间插入阶段 0.5；新增光栅专题
-使用 A-1 至 A-5 标识。0.5 是项目选定的工程学习步骤，CSM/Deferred 本身不强制要求这些新版 API。
-A-1/A-2/A-3 基础部分可在各自输入就绪后穿插完成，无需机械等待前一个专题全部结束。
-
-| 交付范围 | 包含内容 | 完成目标 |
+| 时间 | 开发重点 | 交付与取舍 |
 |---|---|---|
-| **里程碑 A 基础：现代光栅渲染器** | 阶段 0、0.5、1–3、A-1、A-2、A-3 基础部分 | Vulkan 能力管理与现代化、可测量的 Forward/Deferred、稳定 CSM、多光源剔除、TAA、GTAO、HDR 后处理、CPU 剔除与实例化 |
-| **里程碑 A 进阶：作品集专题** | A-3 GPU 路径、A-4、A-5 中选择 1–2 项深入 | 优先 GPU 剔除与间接绘制、SSR；Hi-Z 与体积雾等按专题继续扩展 |
-| **里程碑 B：混合渲染与 ReSTIR DI** | 阶段 4–6 | 加速结构、光线可见性、随机直接光照基线及蓄水池复用 |
-| **后续研究** | 阶段 7 | 间接光、ReSTIR GI / PT，分别研究和验收 |
+| 第 1 月 | A-1 用约一周完成空间 AO，随后阶段 4 接入 BDA、BLAS、TLAS 与 Ray Query | 在 `shadow-playground` 中对照 CSM 和方向光硬阴影，验证实例移动与回退 |
+| 第 2 月 | 阶段 4 命中材质与阶段 5A 随机直接光 | Sponza 镂空材质正确投影，点光被墙面遮挡，矩形灯尺寸改变半影 |
+| 第 3 月 | 阶段 5B 参考路径追踪 | 新建 Cornell Box，保存不同采样数下的线性 HDR，验证间接光、颜色反弹和收敛 |
+| 第 4 月 | 阶段 5C 实时反射、一次间接漫反射和降噪 | 对照原始采样、重建结果与高采样参考，检查相机和物体运动 |
+| 第 5 月 | 阶段 6 ReSTIR DI 或继续完善时域重建 | 若 GI 存在明显漏光、闪烁或拖影，先修复并记录成因，推迟多光源重采样 |
+| 第 6 月 | GPU 分析、画质打磨与作品展示 | 三组场景、固定镜头演示视频、可复现的性能与质量对照 |
 
-A 基础可独立作为作品交付，之后即可进入 B；A 进阶与阶段 7 不阻塞 B。
-不要求实现所有 AO/阴影/抗锯齿变体，也不把 Mesh Shader、虚拟几何或完整商业引擎架构作为本阶段门槛。
+### 三条路径共用场景、材质、光源与线性 HDR 输出
+
+- **光栅基线（已有）** 保留 Forward / Deferred、CSM、Tiled 和 TAA，作为回归对照及不支持光追时的运行路径。
+- **参考路径追踪（计划）** 从相机射线开始逐帧累积，验证材质、采样、可见性与能量。先用高样本结果观察误差，再评估实时近似。
+- **实时混合渲染（计划）** 由 G-buffer 提供首个表面，按需追踪阴影、反射与间接光。以运动中的稳定性和整帧预算决定质量档。
+
+画质参考 [Omniverse RTX Real-Time 2.0](https://docs.omniverse.nvidia.com/materials-and-rendering/latest/rtx-renderer_rt.html)
+和 [NVIDIA Vulkan glTF Renderer](https://github.com/nvpro-samples/vk_gltf_renderer)。本仓库聚焦 Vulkan 渲染，
+不引入仿真或训练依赖。当前计划采用光栅首表面的混合方案，不宣称与参考产品的算法或画质等价。
+
+### 优先级
+
+| 优先级 | 内容 |
+|---|---|
+| P0 | 空间 GTAO 收尾、硬件光追、GPU 场景与材质、参考路径追踪、实时反射与间接光、降噪、测量 |
+| P1 | ReSTIR DI 专题、按画面需要补 Bloom、按实测瓶颈补 CPU 剔除与实例化，评估 NRD 或 DLSS Ray Reconstruction |
+| P2 | SSR、GPU 剔除、Indirect、Hi-Z、Render Graph，出现明确收益时单独安排 |
+| P3 | ReSTIR GI / PT、Mesh Shader、虚拟几何，留作长期课题 |
+
+Bloom、实例化和 SSR 均不阻塞阶段 4。下文阶段 0–3 的清单保留原始实施步骤，未勾选的专项验收仍需用运行结果补齐。
 
 ## 3. 阶段 0：建立可比较的渲染基线
 
@@ -173,8 +128,8 @@ A 基础可独立作为作品交付，之后即可进入 B；A 进阶与阶段 7
 | 位置 | 要处理的内容 |
 |---|---|
 | [Application.cpp](../../src/app/Application.cpp)、[AppConfig.hpp](../../src/core/AppConfig.hpp) | 版本请求与必选/可选扩展策略，替换分散的硬编码 |
-| [VulkanContext.hpp](../../src/vulkan/VulkanContext.hpp)、[VulkanContext.cpp](../../src/vulkan/VulkanContext.cpp) | Loader/设备协商、Features2、核心/扩展入口、能力记录与 VMA 配置 |
-| [EditorUI.cpp](../../src/ui/EditorUI.cpp) | 统一 API 版本；第三组迁移时再配置 Dynamic Rendering 模式与附件格式 |
+| [VulkanContext.hpp](../../src/vulkan/context/VulkanContext.hpp)、[VulkanContext.cpp](../../src/vulkan/context/VulkanContext.cpp) | Loader/设备协商、Features2、核心/扩展入口、能力记录与 VMA 配置 |
+| [ImGuiBackend.cpp](../../src/ui/backend/ImGuiBackend.cpp) | 统一 API 版本；第三组迁移时再配置 Dynamic Rendering 模式与附件格式 |
 | [compile-shaders.bat](../../scripts/compile-shaders.bat)、[compile-shaders.sh](../../scripts/compile-shaders.sh) | 明确编译目标；新增 shader 能力不能超出选定设备路径的支持范围 |
 
 完成标准：
@@ -205,7 +160,7 @@ A 基础可独立作为作品交付，之后即可进入 B；A 进阶与阶段 7
 - [ ] 上传、Shadow/HDR/Post、resize、场景切换与退出经过运行检查；开启可用的同步验证检查。
 - [ ] GPU 时间统计仍有效；先比较迁移前后的正确性，不预设更换 API 本身会带来加速。
 
-主要修改入口是 [UploadCommands.cpp](../../src/vulkan/UploadCommands.cpp)、[Renderer.cpp](../../src/render/Renderer.cpp)
+主要修改入口是 [UploadCommands.cpp](../../src/vulkan/upload/UploadCommands.cpp)、[Renderer.cpp](../../src/render/Renderer.cpp)
 及具体 Pass。Synchronization2 不自动推导同步，也不要求同时实现 Timeline Semaphore 或异步队列。
 迁移规则参考 [Khronos Synchronization2](https://docs.vulkan.org/guide/latest/extensions/VK_KHR_synchronization2.html)。
 
@@ -229,7 +184,7 @@ A 基础可独立作为作品交付，之后即可进入 B；A 进阶与阶段 7
 - [ ] Resize、最小化恢复与资源释放有效；新增 CSM/Deferred 默认沿用本组附件与同步约定。
 - [ ] 记录暂留的旧式 Pass 或兼容路径，迁移中没有提前销毁仍被使用的对象。
 
-主要修改入口为 [GraphicsPipeline.cpp](../../src/render/GraphicsPipeline.cpp)、[PostProcessing.cpp](../../src/render/PostProcessing.cpp)
+主要修改入口为 [GraphicsPipeline.cpp](../../src/render/pipeline/GraphicsPipeline.cpp)、[PostProcessing.cpp](../../src/render/post/PostProcessing.cpp)
 以及 Renderer/EditorUI。Dynamic Rendering 仍需要显式同步和 layout 管理；参考
 [Khronos 示例](https://docs.vulkan.org/samples/latest/samples/extensions/dynamic_rendering/README.html)。
 
@@ -241,7 +196,7 @@ A 基础可独立作为作品交付，之后即可进入 B；A 进阶与阶段 7
 | Descriptor Indexing / Bindless（1.2 的相关能力或 EXT 路径） | A-3 大量材质提交或阶段 4 任意命中材质访问需要时 | 仅启用实际使用的索引/数组 feature，建立纹理索引、容量、槽位生命周期与回退；不是所有 indirect draw 的前提 |
 | Draw Indirect Count（1.2 核心或对应 KHR 扩展） | A-3 GPU 压缩绘制列表需要时选做 | 固定命令数版本先可用，再比较 GPU 生成 count 的收益 |
 | Buffer Device Address（1.2 核心或对应 KHR 扩展） | 阶段 4 所选加速结构路径必做 | 同时处理 feature、buffer usage、VMA/内存分配标志与地址生命周期 |
-| Acceleration Structure / Ray Query 及依赖 | 阶段 4、里程碑 B 必做 | 单独查询并启用扩展与 feature；API 版本达到 1.3 也不能假定支持光追 |
+| Acceleration Structure / Ray Query 及依赖 | 阶段 4 必做 | 单独查询并启用扩展与 feature；API 版本达到 1.3 也不能假定支持光追 |
 | Extended Dynamic State、1.4 及后续特性 | 解决具体问题时选做 | 例如减少特定状态组合产生的 Pipeline；以适用性、成本和目标设备支持决定 |
 
 Timeline Semaphore 的提交组织参考 [官方示例](https://docs.vulkan.org/samples/latest/samples/extensions/timeline_semaphore/README.html)。
@@ -279,7 +234,7 @@ Stage 0.5 主帧路径迁移与 CSM 核心接入已实现，支持 Single/CSM �
 **目的：建立可复用的表面数据，再通过缩小每像素需要处理的光源集合，研究多光源场景的性能。**
 
 详细数据契约、小步开发与验收见 [Stage 2 手敲指南](stage-2-deferred-tiled-lighting.md)。
-当前仍是待开发阶段；推荐保留 Forward，先 Deferred 全灯，再 Compute Tiled，不因指南完成而标为实现。
+Forward、Deferred 全灯和 Compute Tiled 均已接入。下列项目保留为实现复盘与专项验收清单。
 
 ### 手敲顺序
 
@@ -318,7 +273,7 @@ Deferred 不保证所有场景更快。本阶段将一种光源剔除方案纳�
 
 **目的：完成可独立演示的时域抗锯齿，同时为低采样数降噪和 ReSTIR 建立可靠的跨帧对应关系。**
 
-当前代码约束、分组与第一轮具体手敲代码见 [Stage 3 实施指南](stage-3-motion-history-taa.md)。
+[Stage 3 实施指南](stage-3-motion-history-taa.md) 保留了原始设计。现有 [时域模块](../../src/render/temporal/) 在成功提交后推进历史，支持历史年龄、拒绝原因和重投影预览。
 
 ### 手敲顺序
 
@@ -341,15 +296,15 @@ Deferred 不保证所有场景更快。本阶段将一种光源剔除方案纳�
 - [ ] 区分上一张已渲染图像与“当前 frame slot 的旧内容”；历史索引不使用 swapchain imageIndex。
 - [ ] 历史读写有明确同步，不能因为使用 ping-pong 数组就假设多帧并行下天然安全。
 
-仅分配 history 或实现静态平均不算本阶段完成。基础 TAA 属于 A 的交付范围；超分辨率、复杂
-透明材质响应和高级重建策略继续选做。AO、SSR、ReSTIR 可复用重投影约定，但分别管理各自的
-历史内容与拒绝条件；不能直接把最终 TAA 颜色当作它们的算法历史。
+降噪和 ReSTIR 可复用重投影约定，各自管理历史内容与拒绝条件。最终 TAA 颜色不能替代光照信号或蓄水池历史。
 
 ## 8. 里程碑 A 的光栅补充专题
 
-### A-1：屏幕空间环境遮蔽（基础必做）
+### A-1：屏幕空间环境遮蔽（当前任务）
 
 **目的：表现墙角、柱脚和接触区域的间接光遮蔽，学习深度采样、重建与去噪。**
+
+接入位置、分组顺序和资源契约见 [A-1 GTAO 阶段文档](stage-a1-screen-space-ambient-occlusion.md)。
 
 前置输入：阶段 2 的深度/法线；时域版本使用阶段 3 的重投影基础。
 
@@ -359,19 +314,19 @@ Deferred 不保证所有场景更快。本阶段将一种光源剔除方案纳�
 2. 以 GTAO 作为深入实现目标，明确所选论文/参考实现的近似与质量参数，无需实现所有 AO 变体。
 3. 加入背景、屏幕边缘和深度不连续处理，提供原始 AO 调试图。
 4. 实现深度/法线引导的边缘保持滤波；半分辨率版本需要相应的上采样处理。
-5. 使用独立 AO history 做时域稳定，复用速度与失效判断，观察运动物体边缘与新显露表面。
-6. 合成到合适的间接漫反射项；明确与 glTF 材质 AO 的组合策略，避免重复过度遮蔽。
+5. 仅合成到间接漫反射，固定材质 AO 和曝光做开关对照，避免重复压暗。
+6. 完成计时和边缘检查后进入阶段 4。如空间滤波后仍有明显运动噪声，再评估独立 AO 历史。
 
 完成标准：
 
 - [ ] AO 关闭时恢复原有间接光结果；直接光和 Emissive 不被统一乘黑。
-- [ ] 原始、空间滤波、时域结果可分别显示，墙角之外没有明显跨边缘漏黑或长期拖影。
+- [ ] 原始与空间滤波结果可分别显示，柱脚、门框、薄物体和屏幕边缘没有明显跨边缘漏黑。
 - [ ] 比较采样数、半径和分辨率的画质/耗时，记录细薄物体与屏幕外信息缺失等限制。
 - [ ] 至少交付一个完整 GTAO 方案及其对照；SSAO 保留为学习基线，无需独立追求全部质量优化。
 
 AO 不提供间接反弹光；镜面遮蔽如需加入，应使用独立、明确的近似，不能默认复用同一乘数。
 
-### A-2：HDR 显示与 Bloom 收尾（基础必做）
+### A-2：HDR 显示与 Bloom（画面需要时选做）
 
 **目的：完成可控的显示链路，保证算法比较使用一致曝光，并改善高亮区域的呈现。**
 
@@ -392,9 +347,9 @@ AO 不提供间接反弹光；镜面遮蔽如需加入，应使用独立、明�
 - [ ] 颜色编码只执行一次；各级资源开销与 GPU 时间可观察。
 - [ ] 明确 ACES fitted 是近似；不将其标为完整 ACES 色彩管理流程。
 
-FXAA、景深和运动模糊保留选做，不作为 A 基础或 B 的完成门槛。
+FXAA、景深和运动模糊保留选做。
 
-### A-3：可见性、实例化与 GPU 绘制（基础必做 + 重点进阶）
+### A-3：可见性、实例化与 GPU 绘制（按瓶颈选做）
 
 **目的：减少无效几何工作与重复 CPU 提交，建立可解释的场景数据和绘制优化路径。**
 
@@ -431,7 +386,7 @@ FXAA、景深和运动模糊保留选做，不作为 A 基础或 B 的完成门�
 覆盖所有材质绑定。先按兼容批次组织；Bindless、全场景几何合并与 Mesh Shader 按需要另行引入。
 GPU 剔除、Indirect 和 Hi-Z 属于 A 进阶，不阻塞阶段 4。
 
-### A-4：屏幕空间反射 SSR（优先选做）
+### A-4：屏幕空间反射 SSR（后续对照）
 
 **目的：研究可见表面之间的镜面反射，并为后续光追反射建立画质与成本对照。**
 
@@ -465,7 +420,8 @@ GPU 剔除、Indirect 和 Hi-Z 属于 A 进阶，不阻塞阶段 4。
 
 ## 9. 阶段 4：硬件光追基础与 Ray Query
 
-**目的：让渲染器能查询场景中的真实几何遮挡，先实现可与 CSM 比较的光追阴影。**
+按 [阶段 4 实施指南](stage-4-ray-query.md) 推进。首月先用独立 Compute pass 生成不透明几何的方向光可见度，
+再在 Deferred Lighting 中替换 CSM 的可见度因子。第二个月扩展到任意命中材质与局部光。
 
 ### 手敲顺序
 
@@ -477,6 +433,7 @@ GPU 剔除、Indirect 和 Hi-Z 属于 A 进阶，不阻塞阶段 4。
 6. 先对 Opaque 简单场景实现方向光硬阴影，验证基本遮挡关系。
 7. 建立 instance / primitive → GPU geometry / material 的查找关系，支持命中处的 UV、法线和纹理读取。
 8. 使用上述查找实现 Alpha Mask 命中候选过滤和双面语义，再对照复杂材质场景。
+9. 对单盏点光源使用有限长度的遮挡射线。验证墙后灯光、灯后的遮挡物和移动物体，再扩展到多灯。
 
 ### 完成标准
 
@@ -495,11 +452,12 @@ GPU 场景数据还需约定 index type、vertex stride、属性偏移和地址�
 插值 UV0/1、normal、tangent。Mask 几何不能统一标记为 Opaque，应在候选命中时按正确 UV
 读取 alpha、判断 cutoff，再决定是否确认交点。
 
-## 10. 阶段 5：随机直接光照基线
+## 10. 阶段 5：直接光、参考路径追踪与实时重建
 
-**目的：先建立正确、可累积的 Monte Carlo 估计器，再用 ReSTIR 提升采样效率。**
+### 5A 随机直接光照与软阴影
 
-### 手敲顺序
+先保留当前点光源衰减的旧预设。新增物理光源时明确场景长度、光强、距离衰减和截止范围，
+让光栅、光追和参考路径使用同一套参数。用一盏矩形灯检查半影，再增加发光面数量。
 
 1. 明确辐射度、BRDF、几何项、采样 PDF 与可见性在估计器中的职责。
 2. 增加可控的面光源测试场景；再将发光三角形建立为可采样的 light buffer。
@@ -508,7 +466,7 @@ GPU 场景数据还需约定 index type、vertex stride、属性偏移和地址�
 5. 使用 Ray Query 计算样本可见性，保留未降噪 HDR 输出。
 6. 增加静态相机高样本/长时间累积参考图，与低样本结果对比。
 
-### 完成标准
+#### 5A 验收
 
 - [ ] 增加样本数后结果向同一均值收敛，改变采样分布不会无故改变整体亮度。
 - [ ] 可以分开观察直接光、可见性和噪声，统计每像素候选数、光线数和 GPU 时间。
@@ -519,16 +477,50 @@ GPU 场景数据还需约定 index type、vertex stride、属性偏移和地址�
 采样与 PDF 的契约；演示 ReSTIR 时使用多个实际有贡献的候选光源，避免只用一盏方向光评估。
 发光材质显示为亮色，也不等于它已经进入光源采样或照亮其他表面。
 
+### 5B 多反弹参考路径追踪
+
+从便于核对的简单场景开始。新建 Cornell Box，使用漫反射墙面、两只盒子与一块矩形发光面，固定真实尺寸、相机与曝光。
+先用相机射线直接读取几何与材质，避免把 G-buffer、IBL 近似和屏幕空间 AO 带入参考解。
+
+1. 首次命中输出深度、法线、UV 和材质，与光栅路径核对。添加 Lambert 漫反射与余弦加权半球采样。
+2. 从一次间接反弹扩展到多反弹。每次按 BSDF、余弦与采样 PDF 更新吞吐量，记录最大深度与俄罗斯轮盘补偿。
+3. 复用 5A 光源采样做下一事件估计（NEE）。用多重重要性采样（MIS）组合光源与 BSDF 采样，避免重复计入发光面。
+4. 加入 GGX 粗糙镜面与 HDR 环境重要性采样。再按棚拍需求研究玻璃、清漆和各向异性，优先验证材质能量。
+5. 静态相机在线性 HDR 中累积。相机、几何、光源或材质变化时重置，单独调整显示曝光时保留线性结果。
+
+- [ ] 保存 1、16、64、256 SPP 的原始图。必要时继续提高采样数，检查两个独立随机种子间的均值与误差变化。
+- [ ] 在相同光传输定义下比较 BSDF 单采样与 MIS。不同采样策略应收敛到相容的亮度，记录方差和 GPU 时间。
+- [ ] 对照仅直接光和多反弹结果，检查红绿墙颜色反弹、暗角与漏光。高采样只能降低随机误差，另用简单几何验证系统偏差。
+
+### 5C 实时反射、漫反射间接光与降噪
+
+以 Deferred G-buffer 为首个表面，先逐项打通原始信号，再决定哪些部分需要重建。
+
+1. 从光滑镜面过渡到 GGX 粗糙反射。让被反射对象移出屏幕，检查命中、命中距离与未命中的环境光。
+2. 实现一次漫反射间接光，观察 Sponza 拱廊和墙面颜色反弹。明确哪些像素由 RT 或 IBL 负责，避免重复加光或对已追踪的间接光再乘 GTAO。
+3. 分离漫反射和镜面信号，先用运动矢量、线性深度、法线和表面身份验证历史，再用亮度矩估计方差并做 à-trous 保边滤波。
+4. 按成功提交推进独立历史。区分反射与主表面运动，检查高光、快速移灯和新显露区域。分别保留原始、时域、空间与最终合成视图。
+5. 自研结果稳定后，可选用 [NRD](https://github.com/NVIDIA-RTX/NRD) 做对照。接入前核对速度方向、尺度、深度符号、粗糙度和命中距离。
+   [当前 motion.z](../../assets/shaders/shared/gbuffer_fragment.glsl) 存上一帧预期视深，接入需要深度差的接口时必须显式转换。
+
+- [ ] 对齐 5B 的光源、材质和反弹范围，比较同机位的原始低采样、降噪与高采样输出。另列因反弹截断产生的误差。
+- [ ] 固定相机横移、物体出入画面、遮挡显露和光源变化的路线，检查闪烁、残影与材质细节损失。
+- [ ] 分项记录追踪、重建与整帧 GPU 成本，保留关闭重建的对照。若稳定性仍不足，优先用第 5 月修复。
+
 ## 11. 阶段 6：ReSTIR DI
 
-**目的：用蓄水池选择与时空复用，在大量光源下以较少可见性查询获得更好的直接光照估计。**
+**第 5 月选做。** 在大量光源下，用蓄水池选择与时空复用减少可见性查询。5A 的直接光估计器用于相同预算的比较，
+5B 只开直接光的高采样输出用于计算误差。完整多反弹结果包含额外能量，不能作为 DI 的直接参照。
+
+[packPointLights](../../src/render/frame/SceneUniforms.cpp) 跳过已关闭的灯，数组下标会变化。为样本保留稳定光源身份，
+建立跨帧映射，或在光源集合变化时明确使历史失效。将关闭中间一盏灯、删除和重新生成灯列入验收。
 
 ### 手敲顺序
 
 1. 确定采用的论文/参考实现与估计器版本，固定数据和 PDF 约定。
 2. 定义 reservoir：选中样本、权重和、候选计数、最终归一化所需信息。
 3. 实现初始候选生成与 weighted reservoir sampling，先关闭所有复用。
-4. 在正确目标函数、提议分布和归一化下完成最终着色，对比阶段 5 基线。
+4. 在正确目标函数、提议分布和归一化下完成最终着色，对比阶段 5A 基线。
 5. 接入 temporal reuse，处理重投影、光源身份变化、历史年龄与失效条件。
 6. 接入 spatial reuse，检查邻域表面相容性，并在接收表面重新评估样本贡献。
 7. 明确 visibility 查询与复用策略，记录采用的偏差/无偏条件，不把简单平均当 reservoir 合并。
@@ -545,18 +537,13 @@ GPU 场景数据还需约定 index type、vertex stride、属性偏移和地址�
 ReSTIR DI 不是整套光追管线，也不自动提供间接光或完整降噪。RTXDI 可作为参考，但手敲学习时
 应先解释各步骤的输入输出，再决定采用自写教学实现还是集成库。
 
-## 12. 阶段 7：间接光与 ReSTIR GI / PT
+## 12. 阶段 7：ReSTIR GI 与路径复用（长期研究）
 
-**目的：在直接光基础上研究多次反弹和更复杂的路径复用。此阶段属于后续目标。**
+阶段 5B 和 5C 已安排多反弹参考与低采样重建。阶段 7 留给路径复用，独立于本轮六个月交付。
 
-- [ ] 先实现可累积的一次间接反弹，再建立多反弹路径追踪参考。
-- [ ] 完善 BSDF 采样、next-event estimation、MIS 与路径吞吐量等基础。
-- [ ] 扩展命中材质读取，处理自交、法线方向和粗糙镜面等问题。
-- [ ] 加入适合随机照明的时域/空间重建，保留原始估计便于分析。
-- [ ] 单独研究 ReSTIR GI 的样本表达、复用条件与重连权重。
-- [ ] 再评估 ReSTIR PT；不能把 DI reservoir 直接复制后宣称支持路径复用。
-
-完成标志是间接光能与参考解比较，并能解释噪声、偏差和运动伪影；不是仅在场景中出现一块反光。
+- [ ] 研究 ReSTIR GI 的次级样本表示、复用条件、重连权重与可见性。
+- [ ] 单独评估 ReSTIR PT 的路径映射、权重与失效边界，保留无复用的参考路径。
+- [ ] 在相同时间预算下比较误差，在相近误差下比较时间，并记录偏差和运动伪影。
 
 ## 13. 架构和平台约定
 
@@ -574,7 +561,37 @@ ReSTIR DI 不是整套光追管线，也不自动提供间接光或完整降噪�
 
 ## 14. 作品集与性能证据
 
-**目的：让完成的功能能够复现、讲解和评估，形成与实际代码一致的求职展示材料。**
+### 第 6 月演示与性能目标
+
+| 场景 | 演示镜头 | 想回答的问题 |
+|---|---|---|
+| Sponza 日景与局部光 | 中庭向拱廊横移，经过花盆和帘布 | 软阴影是否贴地，离屏反射是否连续，间接光是否改善暗部层次 |
+| 产品摄影棚（待建） | 让 `antique-camera` 落在实体地面，使用弧形背景、矩形主光、补光与轮廓光 | 木纹、金属、镜头能否被区分，改变灯尺寸时半影和高光如何变化 |
+| Many Lights | 固定种子和范围，增加灯数并移动遮挡物 | 剔除、随机采样和重建各花多少时间，运动时误差如何变化 |
+
+以 RTX 4080 SUPER 为开发设备。实时混合模式争取 1080p 整帧 GPU 时间 16.67 ms 以内，
+高质量模式争取 1440p 33.33 ms 以内。两项均为**目标**。注明内部与输出分辨率、每像素射线数及是否使用超分。
+参考路径以收敛和误差为主。用 2–3 分钟视频展示开关对照、运动画面和一次性能分析。
+
+### 测量方法与已有样本
+
+2026-12-22 在 `49c65e8` 加本地 AO 预览的工作区用 Lit 模式试采集，未显示 AO 调试图。
+Linux Release 使用 RTX 4080 SUPER、驱动 580.178.04、Xvfb、1920×1080、
+Deferred 1x 与 TAA，关闭 Validation 和方向光阴影。每个配置预热 120 次提交，采集 300 个同 ID 配对样本，
+第二轮交换测试顺序。下表记录 `frame_gpu_ms` 均值，包含帧内屏障和 UI，不含 CPU 等待与 Present。
+
+| 场景 | 第一轮全灯 / Tiled（ms） | 第二轮全灯 / Tiled（ms） |
+|---|---:|---:|
+| `sponza-local-lights`，36 灯 | 1.015 / 0.783 | 5.115 / 2.983 |
+| `many-lights`，256 灯 | 1.226 / 0.588 | 3.837 / 2.369 |
+
+八次采集均无丢样。两轮中 Tiled 的整帧均值都较低，但频率与负载未锁定，轮次间波动显著。
+第一轮 Many Lights 的 P95 从 1.514 ms 增至 2.006 ms。现有数据用于检查采集流程和确定复测重点，
+不据此承诺加速比、桌面帧率或光追预算。根目录旧 CSV 属于先前的阴影实验。
+
+正式测量在固定环境下交替重复各组，记录频率、后台负载和 Present 模式，报告均值、P50 和 P95。
+按 [场景说明](../scene-presets.md) 固定机位，用 Nsight Graphics 或 RenderDoc 检查瓶颈。
+有阴影与无阴影的渲染需要分组，避免用未计算可见性的全灯路径作为有阴影算法的画质参考。
 
 每个重点算法随实现逐步补齐以下记录，不要求在功能开发前搭建大型自动化框架：
 
@@ -610,20 +627,13 @@ ReSTIR DI 不是整套光追管线，也不自动提供间接光或完整降噪�
 
 ## 16. 下一次实际手敲任务
 
-**从 [Stage 2 A 组](stage-2-deferred-tiled-lighting.md#5-提交-a只做契约和深度重建检查) 开始：坐标/附件契约、深度重建和 tile 索引的 CPU 检查，暂不改变主渲染链。**
-
-随后先完成 [Stage 2 准入边界](stage-2-deferred-tiled-lighting.md#13-准入与收口边界) 中的 Stage 1 收口：
-固定条件 Single/CSM 截图、运动/Mask/双面与生命周期检查，原始 CSV 配完整配置档案；修正 D16 格式误标。
-核实既有 host buffer 的真实内存属性，落实请求属性与缓存维护契约，不能仅凭请求 HOST_COHERENT 认定无需 flush。
-没有发现未解释的图形/同步错误后，再逐组推进：
-
-1. B：MRT 格式列表、每槽单采样 G-buffer 与附件预览。
-2. C：Deferred Lighting 复用 CSM/IBL，保持 Forward 与现有 HDR/Post。
-3. D：每槽 light SSBO、固定种子多光源场景和全灯基线。
-4. E/F：同队列 Compute Tiled、保守剔除及溢出全灯回退。
-5. G/H：完整计时、配置/内存归档与图形/性能验收。
-
-Stage 0/0.5/1 的未执行验收不因进入下一阶段自动消失；未来指南中的新增接口仍不视为已有实现。
+1. 先核对 [BaselineCaptureTests.cpp](../../tests/BaselineCaptureTests.cpp) 的旧夹具。按配置区分已执行与未执行区间，
+   更新 CSV 列名、空值和 CPU 列偏移的断言。仅检出主线时，先按 [A-1 指南](stage-a1-screen-space-ambient-occlusion.md) 补齐预览。
+2. 将 GTAO 预览写入每帧槽的独立目标，
+   加入深度与法线引导滤波，仅调制间接漫反射。先在 `shadow-playground` 检查直射不变，再在 `sponza` 对照开关。
+3. 验证开关、窗口重建和场景切换，记录原始与滤波图、资源开销和计时。额外 AO 时域、Bloom、SSR 留作选做。
+4. 进入 [阶段 4](stage-4-ray-query.md)，先接通可选能力和编译目标，再构建两种共享网格的 BLAS 与 14 个实例的 TLAS。
+   第一次只观察黑白可见度，确认遮挡关系后接入方向光。
 
 ## 17. 参考资料
 
@@ -633,6 +643,7 @@ Stage 0/0.5/1 的未执行验收不因进入下一阶段自动消失；未来指
 - Vulkan RT 的扩展、加速结构与同步要求：[Khronos Ray Tracing Guide](https://docs.vulkan.org/guide/latest/extensions/ray_tracing.html)。
 - BLAS/TLAS 与实例更新的实现参考：[Khronos Ray Tracing Extended Sample](https://docs.vulkan.org/samples/latest/samples/extensions/ray_tracing_extended/README.html)。
 - ReSTIR DI 的候选、时域与空间重采样基础：[Bitterli 等，2020](https://research.nvidia.com/publication/2020-07_spatiotemporal-reservoir-resampling-real-time-ray-tracing-dynamic-direct)。
-- 工程集成与算法接口参考：[RTXDI Integration](https://github.com/NVIDIA-RTX/RTXDI/blob/main/Doc/Integration.md)。
+- 路径追踪与蒙特卡洛积分：[Physically Based Rendering 第四版](https://pbr-book.org/4ed/contents)。
+- 重采样与工程集成：[NVIDIA RTXDI](https://github.com/NVIDIA-RTX/RTXDI)。
 
 参考代码用于核对算法契约，不替代本项目的资源生命周期、材质数据和跨平台能力检查。

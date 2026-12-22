@@ -3,14 +3,24 @@
 本文对应 [Phase 2 大纲](overview.md) 的阶段 0，接续已有 glTF/PBR、方向光阴影与 HDR 渲染链路。
 面向手敲学习：按下面的小组逐步完成，每组写清目的、改动位置、观察方法和完成标准。
 
+> 2026-12-22 核对。当前 [计时契约](../../src/diagnostics/FrameTiming.hpp) 定义八个 GPU 区间，
+> [导出实现](../../src/diagnostics/BaselineExport.cpp) 写出 21 列 CSV 和 schema 4 配置。每次预热 120 次提交，
+> 采集 300 条有效配对。用 `gpu_pass_mask` 判断区间是否执行，未执行的列留空，真实零耗时保留为数值。
+> `frame_gpu_ms` 覆盖帧内分项，统计时单独使用。最新对照见 [Phase 2 性能记录](overview.md#14-作品集与性能证据)。
+>
+> `49c65e8` 的 [采集测试](../../tests/BaselineCaptureTests.cpp) 仍将所有区间置为 Ready，并按旧版 16 列校验。
+> 未执行区间应标为 NotExecuted，否则采集器会丢弃该条样本。更新测试时需同时覆盖 Forward、Deferred 全灯及 Tiled + TAA。
+>
+> 以下复盘保留阶段 0 当时的三段计时、旧版列数和实施次序。
+
 原规划日期：2026-09-23，原基线：`98fd00f`（`Support mask material`）。
 原状态核对：2026-10-19，源码基线：`4655e94`（`Add comment`）；主线进度更新于 2026-11-02。
 
 **结论：A–F 的主要实现已经完成，G 的采集/导出工具已有并经过功能验证；完整基线证据仍待收口。**
 不需要重新从小组 A 开发。Stage 0.5 主帧路径现代化与 Stage 1 CSM 核心实现现已接入；
-下一步与本轮验证边界见 [Stage 2 准入评估及手敲指南](stage-2-deferred-tiled-lighting.md)。
+当时的验证边界见 [Stage 2 准入评估及手敲指南](stage-2-deferred-tiled-lighting.md)。
 
-### 当前进度与证据边界
+### 阶段 0 的进度与证据边界
 
 | 分组 | 当前实现 | 验证/剩余事项 |
 |---|---|---|
@@ -23,15 +33,14 @@
 - [STD-008 验证记录](../standardization-log.md#std-008--explicit-application-scene-environment-and-shader-boundaries)
   记载 Linux Debug/Release 与五项测试通过，以及 Xvfb/lavapipe 场景、resize、Diagnostics、VMA、
   120 次预热后 300 行配对、0 drop 和正常退出检查。软件渲染耗时用于功能验证，不作为真实 GPU 性能结论。
-- 仓库已有 [gpu-baseline.csv](../../gpu-baseline.csv)：本次静态核对为 300 行、16 列，ID 620–919 唯一递增，
-  CPU/GPU ID 一致，耗时有限且非负。该文件不含采集环境/配置元数据，不能据此确定硬件来源，
-  也不能擅自把它归为 STD-008 的同一次采集。
+- 根目录 [gpu-baseline.csv](../../gpu-baseline.csv) 和 [配置](../../gpu-baseline.csv.config.txt)
+  为历史阴影场景记录，配置版本为 2，提交 ID 为 1388–1687，不用于验收当前 Deferred/TAA。
 - 原生最小化/恢复、Windows/macOS 的本轮图形运行、完整 Debug View 对照和 GPU 捕帧仍待验收。
-  当前可以开始 Stage 2 的 CPU 契约，同时补齐 G 组与 CSM 对照档案；最终完成基线验收时仍需回到第 11/12 节。
+  G 组与 CSM 的对照档案按第 11、12 节补充。
 
 > 下文保留 A–G 的学习顺序作为实现复盘和验收清单，不再代表“这些接口尚未写入源码”。
 > 当前计时契约位于 [FrameTiming.hpp](../../src/diagnostics/FrameTiming.hpp)，采集位于
-> [BaselineCapture.hpp](../../src/diagnostics/BaselineCapture.hpp)，界面位于 [Diagnostics.cpp](../../src/ui/Diagnostics.cpp)。
+> [BaselineCapture.hpp](../../src/diagnostics/BaselineCapture.hpp)，界面位于 [Diagnostics.cpp](../../src/ui/panels/Diagnostics.cpp)。
 
 ## 1. 本阶段的目的与范围
 
@@ -52,14 +61,14 @@
 | 当前情况 | 代码位置 | 本阶段的接入方向 |
 |---|---|---|
 | 每个飞行帧已有 command pool/buffer、fence 和延迟释放列表 | [Renderer.hpp](../../src/render/Renderer.hpp) 的 `FrameContext` | 同一所有者管理 query pool 与提交状态 |
-| `beginFrame()` 等待当前槽位 fence，再 acquire | [Renderer.cpp](../../src/render/Renderer.cpp) | 等待成功后读回该槽位上次提交的查询结果 |
+| `beginFrame()` 等待当前槽位 fence，再 acquire | [FrameSubmission.cpp](../../src/render/frame/FrameSubmission.cpp) | 等待成功后读回该槽位上次提交的查询结果 |
 | `recordFrame()` 顺序录制 Shadow、HDR Scene、Present | 同上 | 在实际 Pass 边界写入 GPU timestamp |
-| 阴影关闭仅跳过绘制，仍执行深度清除 Pass | [ShadowMapping.cpp](../../src/render/ShadowMapping.cpp) 的 `recordShadowPass()` | 统计实际清除成本，不能把开关关闭直接视为 Pass 未执行 |
+| 阴影关闭仅跳过绘制，仍执行深度清除 Pass | [ShadowMapping.cpp](../../src/render/shadow/ShadowMapping.cpp) 的 `recordShadowPass()` | 统计实际清除成本，不能把开关关闭直接视为 Pass 未执行 |
 | Present 包含 tone mapping、阴影预览与 ImGui | `Renderer::recordFrame()` | UI 名称使用 `Post + UI`，避免误称纯 tone mapping 时间 |
-| Diagnostics 已拆为 Live / Baseline / Resources | [Diagnostics.cpp](../../src/ui/Diagnostics.cpp)，由 [EditorUI.cpp](../../src/ui/EditorUI.cpp) 调用 | 复盘 CPU/GPU 来源、采集与导出反馈的独立状态 |
+| Diagnostics 已拆为 Live / Baseline / Resources | [Diagnostics.cpp](../../src/ui/panels/Diagnostics.cpp)，由 [EditorUI.cpp](../../src/ui/EditorUI.cpp) 调用 | 复盘 CPU/GPU 来源、采集与导出反馈的独立状态 |
 | 应用在 beginFrame 后构建 UI，再生成绘制快照与提交 | [Application.cpp](../../src/app/Application.cpp) | GPU 显示过去已完成的帧，CPU 当帧结果下一次 UI 再展示 |
-| Post push constants 已接入 EV 与 tone mapper 字段 | [ShaderTypes.hpp](../../src/render/ShaderTypes.hpp)、[tonemap.frag](../../assets/shaders/tonemap.frag) | 复盘已有参数空间，不扩充已满 128 字节的 Draw push constants |
-| 逐帧 UBO 与材质 shader 已有阴影调试入口 | [ShaderTypes.hpp](../../src/render/ShaderTypes.hpp)、[Buffers.cpp](../../src/app/Buffers.cpp)、[shader.frag](../../assets/shaders/shader.frag) | 扩展明确的 Debug View 模式，核对 CPU/GLSL 布局 |
+| Post push constants 已接入 EV 与 tone mapper 字段 | [ShaderTypes.hpp](../../src/render/ShaderTypes.hpp)、[tonemap.frag](../../assets/shaders/post/tonemap.frag) | 复盘已有参数空间，不扩充已满 128 字节的 Draw push constants |
+| 逐帧 UBO 与材质 shader 已有阴影调试入口 | [ShaderTypes.hpp](../../src/render/ShaderTypes.hpp)、[SceneUniforms.cpp](../../src/render/frame/SceneUniforms.cpp)、[lighting.glsl](../../assets/shaders/shared/lighting.glsl) | 扩展明确的 Debug View 模式，核对 CPU/GLSL 布局 |
 
 第一轮计时直接放在 Renderer 的现有边界内，不先搭建通用 Profiler 或 Render Graph。
 后续若文件过大再拆分实现；新增 `.cpp` 时才需要同步 [CMakeLists.txt](../../CMakeLists.txt)。
@@ -409,12 +418,10 @@ cmake --build --preset windows-mingw-debug --parallel
 原实施顺序是在这些基线后进入阶段 0.5：版本与能力管理 → Synchronization2 → Dynamic Rendering。
 当前该主帧迁移与 CSM 核心实现已有；仍使用本阶段的固定条件补验收，不能因主线推进而略去未完成档案。
 
-## 13. 下一次实际手敲范围
+## 13. 后续采集
 
-**当前下一组：Stage 2 A 的深度重建与 tile 索引 CPU 契约。**
-
-具体执行 [Stage 2 手敲指南](stage-2-deferred-tiled-lighting.md#5-提交-a只做契约和深度重建检查)，
-先不改主渲染链，在增加 GPU 附件前补齐本阶段与 CSM 的运行/基线收口。
+当前优先对照 Deferred 全灯、Compute Tiled 与 TAA 的实际开关。随着 [阶段 4](stage-4-ray-query.md) 推进，
+分开记录 AS 首建、实例更新与稳态射线查询。详细计划见 [Phase 2 大纲](overview.md)。
 
 G 组归档可同时补齐：为一次新采集保存 CSV、截图及一份设置记录，至少包含 GPU/驱动、commit、
 Debug/Release、Validation、场景、framebuffer extent、MSAA、阴影分辨率/PCF/bias、相机、灯光/IBL、

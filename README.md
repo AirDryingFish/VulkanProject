@@ -1,30 +1,48 @@
 # VulkanProject
 
-一个使用 C++17、Vulkan、GLFW 和 ImGui 编写的跨平台实时 PBR 渲染器。
-项目最初运行于 Windows/MinGW，现在同时支持 x86_64 Linux 和 Apple Silicon
-macOS；macOS 通过 MoltenVK 将 Vulkan 指令映射到 Metal。
+一个用 C++17 和 Vulkan 编写的实时 PBR 渲染器。可在同一场景比较 Forward、Deferred 与分块多光源渲染，
+查看时域历史和逐帧 GPU 耗时。项目提供 Linux、Windows 和 macOS 构建配置，macOS 使用 MoltenVK。
+
+**当前开发重点是屏幕空间环境遮蔽，下一步是 Vulkan Ray Query 阴影。**
+[六个月 RTX 路线](docs/todo-phase-2/overview.md#2-六个月开发计划) 将参考路径追踪、实时混合光照和降噪列为后续目标。
+当前可运行版本使用光栅渲染，尚未启用硬件光追。
 
 ## 当前能力
 
-- 基于金属度/粗糙度工作流的 PBR 材质
-- HDR 环境贴图、漫反射 irradiance 和预过滤 specular IBL
-- Skybox、深度测试、MSAA 和多帧同步
-- OBJ 模型导入，以及内置 Cube/Sphere 几何体
-- 相机漫游、场景拾取、变换 gizmo 和点光源编辑
-- ImGui 调试与场景控制界面
-- 可切换的材质/阴影实验场景与 glTF 展示预设（[使用说明](docs/scene-presets.md)）
-- Vulkan Memory Allocator（VMA）资源管理
-- Vulkan Validation Layers 调试验证
+| 模块 | 已实现的功能 |
+|---|---|
+| 资产与材质 | 静态 glTF / GLB、OBJ、金属度与粗糙度、法线和自发光贴图、Alpha Mask、双面材质 |
+| 光照与显示 | HDR 环境、漫反射与预过滤镜面 IBL、单张方向光阴影图与四级 CSM、PCF、曝光、Reinhard 和 ACES fitted |
+| 渲染路径 | Forward MSAA、单采样 Deferred、全灯与 Compute Tiled 剔除、1024 盏点光源容量、溢出回退 |
+| 时域重建 | 相机与刚体运动矢量、表面身份、抖动、TAA、历史裁剪、拒绝原因与历史年龄预览 |
+| 交互与诊断 | 12 个[场景预设](docs/scene-presets.md)、拾取与变换、材质和灯光编辑、G-buffer 预览、分段计时与 CSV 导出 |
+| Vulkan 基础 | VMA、帧槽与延迟释放、设备能力查询、Synchronization2、Dynamic Rendering、Validation Layers |
+
+## 运行一组对照
+
+完成下方构建后，可用以下 Linux Release 命令启动同一中庭的 36 灯预设。
+
+```sh
+./build/linux-release/vulkan --scene sponza-local-lights
+```
+
+1. 进入 **Display → Render path**，将默认的 Forward 改为 Deferred。保持 **Debug View** 为 Lit。
+2. 在 **Light culling** 切换全灯与 Tiled。用 **Tile light count** 和 **Tile overflow** 检查分块，再恢复 Lit。
+3. 在 **Diagnostics → Baseline** 分别采集，每组使用不同的 CSV 文件名。预热 120 次提交后收集 300 个有效样本。
+   比较 `light_cull_ms`、`lighting_ms` 和 `frame_gpu_ms`，整帧已包含分项。未执行的区间留空。
 
 ## 开发路线
 
-- [Phase 1：基础渲染器与资产管线](docs/todo-phase-1/overview.md)
-- [Phase 2：现代 Vulkan、高级光栅与 ReSTIR](docs/todo-phase-2/overview.md)
-- [Phase 2 · Stage 0 手敲指南：渲染基线与 GPU 计时](docs/todo-phase-2/stage-0-rendering-baseline.md)
-- [Phase 2 · Stage 0.5 手敲指南：能力管理与 Vulkan 现代化](docs/todo-phase-2/stage-0-5-vulkan-modernization.md)
-- [Phase 2 · Stage 1 手敲指南：四级 CSM](docs/todo-phase-2/stage-1-cascaded-shadow-maps.md)
-- [Phase 2 · Stage 2 手敲指南：Deferred 与 Tiled 多光源剔除](docs/todo-phase-2/stage-2-deferred-tiled-lighting.md)
-- [Phase 2 · Stage 3 手敲指南：Motion Vectors、提交历史与基础 TAA](docs/todo-phase-2/stage-3-motion-history-taa.md)
+- [Phase 1 · 基础渲染器与资产管线](docs/todo-phase-1/overview.md)
+- [Phase 2 · 当前进度、六个月 RTX 计划与验收](docs/todo-phase-2/overview.md)
+- [当前 · GTAO 预览、保边滤波与间接漫反射合成](docs/todo-phase-2/stage-a1-screen-space-ambient-occlusion.md)
+- [下一步 · 硬件光追、BLAS / TLAS 与 Ray Query 阴影](docs/todo-phase-2/stage-4-ray-query.md)
+
+已实现阶段的学习记录包括 [渲染基线](docs/todo-phase-2/stage-0-rendering-baseline.md)、
+[Vulkan 能力管理](docs/todo-phase-2/stage-0-5-vulkan-modernization.md)、
+[CSM](docs/todo-phase-2/stage-1-cascaded-shadow-maps.md)、
+[Deferred / Tiled](docs/todo-phase-2/stage-2-deferred-tiled-lighting.md) 与
+[Motion Vectors / TAA](docs/todo-phase-2/stage-3-motion-history-taa.md)。
 
 ## 技术栈
 
@@ -34,7 +52,7 @@ macOS；macOS 通过 MoltenVK 将 Vulkan 指令映射到 Metal。
 | 包管理 | vcpkg manifest mode |
 | 图形与窗口 | Vulkan、MoltenVK（macOS）、GLFW |
 | 数学与 UI | GLM、Dear ImGui |
-| 资源加载 | stb、TinyObjLoader |
+| 资源加载 | fastgltf、stb、TinyObjLoader |
 | GPU 内存 | Vulkan Memory Allocator |
 | 大文件 | Git LFS |
 
@@ -48,6 +66,7 @@ VulkanProject/
 │   │   ├── shared/
 │   │   ├── forward/
 │   │   ├── deferred/
+│   │   ├── temporal/
 │   │   ├── shadow/
 │   │   ├── environment/  # skybox；ibl/ 保存预计算 shader
 │   │   └── post/
@@ -58,13 +77,9 @@ VulkanProject/
 │   ├── configuration.md
 │   ├── diffuse-ibl.md
 │   ├── standardization-log.md
-│   └── todo-phase-1/
-│       ├── overview.md
-│       ├── stage-1-resource-lifetime.md
-│       ├── stage-2-application-split.md
-│       ├── stage-3-gpu-resource-layer.md
-│       ├── stage-4-scene-mesh-material.md
-│       └── stage-5-gltf-asset-pipeline.md
+│   ├── scene-presets.md
+│   ├── todo-phase-1/    # 基础渲染器与资产管线
+│   └── todo-phase-2/    # 光栅、时域渲染与 RTX 路线
 ├── scripts/
 │   ├── compile-shaders.bat
 │   ├── compile-shaders.sh
@@ -80,6 +95,7 @@ VulkanProject/
 │   │   ├── pipeline/
 │   │   ├── forward/
 │   │   ├── deferred/
+│   │   ├── temporal/
 │   │   ├── shadow/
 │   │   ├── environment/
 │   │   ├── post/
@@ -420,7 +436,11 @@ Windows：
 .\scripts\compile-shaders.bat
 ```
 
-重新编译项目会把更新后的 shader 复制到构建目录。
+可执行文件链接后会复制资源。只修改 shader 且 C++ 无需重新链接时，手动同步到实际运行目录。例如 Linux Debug 使用以下命令。
+
+```sh
+cmake -E copy_directory assets/shaders build/linux-debug/assets/shaders
+```
 
 ## 资源管理约定
 

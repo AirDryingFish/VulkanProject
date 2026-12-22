@@ -1,12 +1,17 @@
 # 阶段 3：Motion Vectors、提交历史与基础 TAA 手敲指南
 
-本文接续 [Phase 2 大纲](overview.md#7-阶段-3时域数据与完整基础-taa) 与 [Stage 2 指南](stage-2-deferred-tiled-lighting.md)。核对日期：2026-11-12；源码基线：`30b26ae`，写文档前工作区干净。文件位置以当前分目录架构为准，不使用旧教程中的平铺路径。
+本文接续 [Phase 2 大纲](overview.md#7-阶段-3时域数据与完整基础-taa) 和 [Stage 2 指南](stage-2-deferred-tiled-lighting.md)。
 
-**可以进入 Stage 3 的功能开发。** 当前已有单采样 G-buffer、Deferred 全灯光照、Compute Tiled、CSM/IBL、线性 HDR 和独立后处理入口。本阶段按“稳定身份与提交快照 → motion → history → jitter 和 TAA resolve”推进。首先做第 5 节 A1，只修改四个现有源码文件；不先接大批历史图像。
+> 2026-12-22 核对。基础 TAA 已在 `49c65e8` 接入，支持 **Deferred + Lit、同分辨率、不透明与 Mask**。
+> [TransformHistory](../../src/render/temporal/TransformHistory.cpp) 保存提交历史，
+> [TemporalGeometry](../../src/render/temporal/TemporalGeometry.cpp) 写入刚体运动数据与表面身份，
+> [TemporalHistory](../../src/render/temporal/TemporalHistory.cpp) 和 [TemporalResolve](../../src/render/temporal/TemporalResolve.cpp)
+> 管理历史与重建。专项画质、运动和生命周期验证仍按第 14 节执行。
+>
+> 下文保留 2026-11-12 以 `30b26ae` 为起点的设计与练习步骤，拟新增的文件名以实际 [时域目录](../../src/render/temporal/) 为准。
+> 当前任务见 [A-1](stage-a1-screen-space-ambient-occlusion.md)，随后进入 [阶段 4](stage-4-ray-query.md)。
 
-本文是开发设计与手敲顺序，**没有把下文的 Stage 3 功能写入生产源码**。首版 TAA 服务于 **Deferred + Lit、同分辨率、不透明与 Mask**。Forward 保留现有 MSAA 对照；透明、蒙皮、顶点变形、运动模糊、超分辨率、GTAO、SSR 和 ReSTIR 不在本阶段同时实现。
-
-## 1. 当前起点与准入判断
+## 1. 实施前的起点与准入判断
 
 | 当前实现 | 对 Stage 3 的用途 | 本阶段仍需增加 |
 |---|---|---|
@@ -82,7 +87,7 @@ GPU 图像与管线仍由 Renderer 管理和释放；CPU 提交快照独立成 `
 
 每组完成相关构建和短运行，再继续下一组。当前优先功能，不新建自动化框架，不把手敲流程拆成大量测试任务。
 
-## 5. A1：现在先手敲稳定对象身份
+## 5. A1：建立稳定对象身份
 
 **本组只修改四个文件：`SceneTypes.hpp`、`Scene.hpp`、`Scene.cpp`、`app/scene/Model.cpp`。不修改 shader、descriptor、push constants 或 CMake。**
 
@@ -594,7 +599,7 @@ UI 仅在 Deferred、Lit、无 G-buffer 预览、无阴影深度覆盖视图、�
 
 追加 `GpuPass::TemporalResolve = 7`，保持原 0～6 编号；Count 变为 8、query 数变为 16。只在本次实际执行 resolve 时置位，未执行显示 NotExecuted。Frame GPU 覆盖总命令区间，不与分段耗时相加冒充总时间。
 
-同步扩展 pass 名称/CSV 列、expected mask、BaselineCapture 的状态校验、Temporal 参数快照、配置比较与导出 schema。当前 schema 为 3，加入这些字段后升级到 4。修正旧测试夹具时按 expected mask 设置 Ready/NotExecuted，不能继续将每个区间一律标 Ready。
+同步扩展 pass 名称/CSV 列、expected mask、BaselineCapture 的状态校验、Temporal 参数快照、配置比较与导出 schema。当前导出已升级到 schema 4。旧测试夹具还需按 expected mask 设置 Ready/NotExecuted，并检查未执行项保留空列。
 
 固定配置归档包含：TAA 实际启用、jitter 样本数与约定、history weight、clipping、阈值、reset generation、实际图像格式、分辨率、RenderPath、culling 模式与构建/设备信息。jitter 当前样本序号和 history age 是运行状态，不能加入“每变一次就取消采集”的配置比较；正常采样推进不应取消基线。
 
@@ -616,4 +621,4 @@ UI 仅在 Deferred、Lit、无 G-buffer 预览、无阴影深度覆盖视图、�
 - [ ] 两帧在途下 history 的 RAW/WAR、layout、descriptor 生命周期无已知错误。
 - [ ] 无 TAA、无 jitter 累积、完整 TAA 在同尺寸/机位/材质/曝光条件下可比较，成本和额外载荷可查看。
 
-最小静态累积完成后可以继续开发，但不能将它勾成完整 Stage 3。完成本阶段再进入大纲的 GTAO/Bloom 等专题；它们可复用提交历史与重投影约定，各自管理算法历史，不直接把 TAA 成品颜色当作所有时域算法的历史。
+后续 AO、光追降噪与 ReSTIR 可以复用提交历史、重投影和表面身份。每种信号分别管理自己的历史与拒绝条件。
